@@ -1,0 +1,41 @@
+# Hollowmere
+
+A small fantasy MMORPG for phones and computers, played in the browser.
+
+## Run it
+
+Needs Node 22.13 or newer.
+
+    npm install
+    npm run dev    # http://localhost:8080, new heroes get 600 test embers
+    npm start      # the same without test embers
+    npm test
+
+Settings: `PORT`, `DB` (SQLite file, default `data/game.db`), `TEST_EMBERS` (leave unset in production).
+
+Opening `public/` from any static host runs a solo version, with the same rules running inside the page.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `public/shared/rules.js` | All balance: classes, monsters, quests, prices |
+| `public/shared/world.js` | The island map and collision |
+| `public/shared/game.js` | The simulation. The server decides every outcome |
+| `server.js` | Web server, WebSockets, saves, ember ledger |
+| `public/client.js`, `public/art.js` | Controls, interface and drawing |
+
+## Making money
+
+Players buy **embers** and spend them on cosmetics in the Wardrobe. Nothing sold for embers changes a stat; a test enforces this.
+
+Buying embers is **not connected yet**. `credit(playerId, embers, paymentId)` in `server.js` is the hook for a verified payment webhook. It records each payment id, so a repeated webhook pays only once.
+
+## Before a public launch
+
+- Payments: checkout page, verified webhook, refund handling
+- Accounts: email or social sign-in. Today a hero is tied to one browser
+- Chat safety: word filter, mute, report, moderator tools
+- Hosting: HTTPS, one always-on server with a persistent disk, database backups. Behind a proxy, set the per-network connection limit from the proxy's client address
+- Legal: terms, privacy policy, refund policy, age rules
+- Load test: capacity has not been measured. The 200-player cap in `server.js` is a guess

@@ -1,0 +1,14 @@
+{
+  "name": "hollowmere",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small fantasy MMORPG for the browser",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "TEST_EMBERS=600 node --watch server.js",
+    "test": "node --test"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}

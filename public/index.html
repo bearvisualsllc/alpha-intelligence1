@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hollowmere</title>
+<meta name="claude:search" content="Hollowmere is a top-down fantasy role-playing game played in the browser. Pick a warrior, ranger or mage, fight monsters across an island, take quests, collect gear and face a dragon. Painted lakeside look with autumn trees, purple heather and a volcanic south. An MMORPG in the spirit of classic online worlds.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;700;800&family=Grenze+Gotisch:wght@600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Game world"></canvas>
+
+<main id="title">
+  <h1>Hollowmere</h1>
+  <p id="lead">An island of old magic, with a dragon at the end of the south road.</p>
+  <form id="join">
+    <label for="name">Name your hero</label>
+    <input id="name" maxlength="15" autocomplete="off" spellcheck="false" placeholder="2 to 15 letters">
+    <div id="classes" role="radiogroup" aria-label="Class"></div>
+    <button class="go" id="play">Enter the island</button>
+    <button type="button" class="quiet" id="resume" hidden></button>
+    <p id="joinmsg" role="status"></p>
+  </form>
+</main>
+
+<div id="hud" hidden>
+  <section id="vitals">
+    <strong id="who"></strong>
+    <div class="bar hp"><i></i><span></span></div>
+    <div class="bar mp"><i></i><span></span></div>
+    <div class="bar xp"><i></i><span></span></div>
+  </section>
+  <section id="foe" hidden><strong></strong><div class="bar hp"><i></i><span></span></div></section>
+  <section id="corner">
+    <canvas id="map" width="240" height="240" aria-label="Map"></canvas>
+    <b id="zone"></b>
+    <button id="track"></button>
+  </section>
+  <div id="notes" role="status"></div>
+  <section id="chat">
+    <div id="log"></div>
+    <form id="say"><input id="saybox" maxlength="140" autocomplete="off" placeholder="Say something" aria-label="Chat"><button>Send</button></form>
+  </section>
+  <nav id="menu">
+    <button data-open="bag">Bag</button><button data-open="wardrobe">Wardrobe</button><button id="chatbtn">Chat</button><button data-open="help">Help</button>
+  </nav>
+  <div id="actions"></div>
+  <button id="talk" class="go" hidden></button>
+  <div id="fallen" hidden><h2>You have fallen</h2><p>Waking in the town square…</p></div>
+</div>
+<dialog id="panel"><header><h2></h2><button id="shut" aria-label="Close">Close</button></header><div id="body"></div></dialog>
+<script type="module" src="client.js"></script>
+</body>
+</html>
