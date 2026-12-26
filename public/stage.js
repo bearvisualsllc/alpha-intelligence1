@@ -21,6 +21,7 @@ function renderer(canvas, alpha, strict = false) {
 
 export function createStage(canvas, world, { quality } = {}) {
   let R; try { R = renderer(canvas, false, !quality); } catch { return null; }
+  if (!quality) { const gl = R.getContext(), i = gl.getExtension('WEBGL_debug_renderer_info'); if (i && /swiftshader|llvmpipe|softpipe|basic render/i.test(gl.getParameter(i.UNMASKED_RENDERER_WEBGL))) { R.dispose(); return null; } } // no graphics chip: the drawn view is far smoother
   if (!R.capabilities.isWebGL2 && R.capabilities.isWebGL2 !== undefined) return null;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
   buildHeights(world);
@@ -114,7 +115,7 @@ export function createStage(canvas, world, { quality } = {}) {
       sun.color.copy(L.sun.lerpColors(a.sun, b.sun, k)); sun.intensity = mix(a.k, b.k, k); hemi.color.lerpColors(a.sky, b.sky, k); hemi.groundColor.lerpColors(a.gnd, b.gnd, k); hemi.intensity = mix(a.h, b.h, k); fog.color.lerpColors(a.fog, b.fog, k); const zone = zoneAt(cam.x, cam.y); if (zone === 'ash') fog.color.lerp(tmpC.set('#6a3a2e'), .45 * (1 - dark * .6)); scene.background.copy(fog.color); RIM.power.value = mix(a.rim, b.rim, k); RIM.color.value.copy(sun.color); U.uGlow.value = clamp(dark * 1.6);
       const q = 24 / 2048, sx = Math.round(cam.x / q) * q, sy = Math.round(cam.y / q) * q, ext = clamp(Math.max(W, HH) / S * .62, 9, 17); sun.target.position.set(sx, 0, sy); sun.position.set(sx - 13 - away * 6, 17 - away * 6, sy + 5); const sc = sun.shadow.camera; if (sc.right !== ext) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix(); }
       // lamps light up at dusk; only the nearest few are real lights
-      const near = lit.map(p => [p, Math.hypot(p.x - cam.x, p.y - cam.y)]).filter(p => p[1] < 15).sort((x, y) => x[1] - y[1]); lamps.forEach((l, i) => { const p = near[i]?.[0]; l.intensity = p ? (p.k === 'vent' ? 5 : p.k === 'lamp' ? 10 : 6) * (p.k === 'vent' ? .5 + dark * .5 : clamp(dark * 1.5)) * (.93 + Math.sin(t * 9 + i * 3) * .05) : 0; l.children[0].material.opacity = l.intensity / 16; l.children[0].scale.setScalar(p?.k === 'lamp' ? 2.8 : 1.8); if (p) { l.color.set(p.k === 'vent' ? '#ff6a2e' : '#ffb765'); l.position.set(p.x + (p.k === 'house' ? .2 : 0), H(p.x, p.y) + (p.k === 'vent' ? .5 : 1.9), p.y + (p.k === 'house' ? .5 : 0)); } });
+      const near = lit.map(p => [p, Math.hypot(p.x - cam.x, p.y - cam.y)]).filter(p => p[1] < 15).sort((x, y) => x[1] - y[1]); lamps.forEach((l, i) => { const p = near[i]?.[0]; l.intensity = p ? (p.k === 'vent' ? 5 : p.k === 'lamp' ? 10 : 6) * (p.k === 'vent' ? .5 + dark * .5 : clamp(dark * 1.5)) * (.93 + Math.sin(t * 9 + i * 3) * .05) : 0; l.children[0].material.opacity = l.intensity / 16; l.children[0].scale.setScalar(p?.k === 'lamp' ? 2.8 : 1.8); if (p) { l.color.set(p.k === 'vent' ? '#ff6a2e' : '#ffb765'); l.position.set(p.x + (p.k === 'house' ? .2 : 0), H(p.x, p.y) + (p.k === 'vent' ? .5 : p.k === 'house' ? 1 : 1.9), p.y + (p.k === 'house' ? 1.9 : 0)); } });
       if (pos) { own.position.set(pos.x, H(pos.x, pos.y) + 1.9, pos.y + .7); own.intensity = 5.5 * clamp(dark * 1.4 - .2); } blaze *= Math.exp(-dt * 7); flash.intensity = blaze;
       for (const c of cast.values()) c.seen = false;
       const say = s => JSON.stringify(s);
