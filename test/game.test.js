@@ -18,6 +18,14 @@ test('spawn points, NPCs and the boss are reachable', () => {
   for (const o of [...NPCS, ...g.mobs.values()]) assert.ok(g.world.reach[Math.floor(o.y) * N + Math.floor(o.x)], o.kind || o.id);
 });
 
+test('nothing dangerous lives within reach of the beginner meadow', () => {
+  for (let i = 0; i < 20; i++) {
+    const all = [...setup().g.mobs.values()], slimes = all.filter(m => m.kind === 'slime');
+    for (const m of all) if (m.kind !== 'slime') for (const s of slimes)
+      assert.ok(Math.hypot(m.home.x - s.home.x, m.home.y - s.home.y) > MOBS[m.kind].aggro + 2, `${m.kind} too close`);
+  }
+});
+
 test('a client cannot choose its speed', () => {
   const { g, p } = setup(); const x = p.x;
   g.handle(p.id, { t: 'move', x: 9999, y: 0 }); g.tick(.1);

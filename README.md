@@ -25,6 +25,10 @@ Opening `public/` from any static host runs a solo version, with the same rules 
 | `server.js` | Web server, WebSockets, saves, ember ledger |
 | `public/client.js`, `public/art.js` | Controls, interface and drawing |
 
+## Screens
+
+`layout()` in `public/client.js` picks one of three layouts: phone or desktop, `wide` (unfolded iPhone Duo or tablet in landscape) and `tall` (the same in portrait). In the last two, no control crosses the centre fold, the left thumb steers, and panels open on one side while the game continues on the other. When the browser reports a partly folded screen, the hero moves off the fold too. Safari 27.1 reportedly has those fold APIs behind feature flags.
+
 ## Making money
 
 Players buy **embers** and spend them on cosmetics in the Wardrobe. Nothing sold for embers changes a stat; a test enforces this.

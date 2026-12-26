@@ -12,6 +12,9 @@ export function newProfile(name, cls, embers = 0) {
     quest: { i: 0, n: 0, on: false }, embers, owned: [], look: {}, nextItem: 1 };
 }
 
+// Distance from town where a monster may live. The gap keeps strong ones off new players in the meadow.
+const inBand = (m, d) => m.zone === 'meadow' ? d > TOWN.r + 3 && d < 23 : d > (m.lvl > 6 ? 35 : 31);
+
 export class Game {
   constructor({ save = () => {}, random = Math.random } = {}) {
     this.world = makeWorld(); this.save = save; this.rnd = random;
@@ -22,7 +25,7 @@ export class Game {
     for (const [kind, m] of Object.entries(MOBS)) for (let i = 0; i < m.count; i++) {
       let s = [LAIR.x, LAIR.y];
       if (!m.boss) do s = spots[m.zone][Math.floor(this.rnd() * spots[m.zone].length)];
-      while (Math.hypot(s[0] - LAIR.x, s[1] - LAIR.y) < 9 || Math.hypot(s[0] - 60, s[1] - 60) < TOWN.r + 3);
+      while (Math.hypot(s[0] - LAIR.x, s[1] - LAIR.y) < 9 || !inBand(m, Math.hypot(s[0] - 60, s[1] - 60)));
       const id = 'm' + this.nextId++;
       this.mobs.set(id, { id, kind, home: { x: s[0], y: s[1] }, x: s[0], y: s[1], hp: m.hp, dead: 0, cd: 0, slow: 0, hits: new Map(), foe: null, wander: null, face: 1 });
     }

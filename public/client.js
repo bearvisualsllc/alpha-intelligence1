@@ -80,7 +80,7 @@ function logLine(m, from) { const p = make('p', from ? {} : { className: 'sys' }
 
 // ---- input ----
 const keys = new Set(); let walkTo = null, chase = false, held = null, sent = '0,0';
-const typing = () => /INPUT/.test(document.activeElement?.tagName) || $('#panel').open;
+const typing = () => /INPUT/.test(document.activeElement?.tagName) || ($('#panel').open && !docked);
 const DIR = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 addEventListener('keydown', e => {
   if (!playing || typing()) return;
@@ -90,7 +90,7 @@ addEventListener('keydown', e => {
   if (f) { e.preventDefault(); f(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); held = null; });
+addEventListener('blur', () => { keys.clear(); held = null; endStick(); });
 const mobs = () => [...ents.values()].filter(e => e.kind);
 const far = e => Math.hypot(e.x - pos.x, e.y - pos.y);
 const nearest = () => mobs().filter(e => far(e) < 11).sort((a, b) => far(a) - far(b));
@@ -100,7 +100,40 @@ function nextTarget() { if (!pos) return; const l = nearest(); if (l.length) { t
 const useSkill = n => send({ t: 'skill', n });
 const view = $('#view'), g = view.getContext('2d');
 let S = 56, dpr = 1, cam = { x: 60, y: 62 };
-const toWorld = e => ({ x: cam.x + (e.clientX - innerWidth / 2) / S, y: cam.y + (e.clientY - innerHeight / 2) / S });
+const focus = { x: .5, y: .5 }; // where on the screen the hero stands, as a fraction
+const toWorld = e => ({ x: cam.x + (e.clientX - innerWidth * focus.x) / S, y: cam.y + (e.clientY - innerHeight * focus.y) / S });
+
+// ---- large touch screens: unfolded iPhone Duo, other foldables, tablets ----
+// spread: '' (phone or desktop), 'wide' (fold runs top to bottom) or 'tall' (fold runs side to side).
+// fold: true while the device reports being partly folded. Browsers without the fold APIs stay false,
+// so the spread layouts keep every control off the centre line anyway.
+let spread = '', fold = false, docked = false;
+const mq = q => matchMedia(q).matches, coarse = () => mq('(pointer: coarse)');
+function layout() {
+  const w = innerWidth, h = innerHeight, was = spread;
+  const segX = mq('(horizontal-viewport-segments: 2)'), segY = mq('(vertical-viewport-segments: 2)');
+  spread = coarse() && w >= 600 && h >= 480 ? segX ? 'wide' : segY ? 'tall' : w >= h ? 'wide' : 'tall' : '';
+  fold = !!spread && (segX || segY || mq('(device-posture: folded)'));
+  document.body.dataset.spread = spread; document.body.toggleAttribute('data-fold', fold);
+  if (was !== spread) { endStick(); if ($('#panel').open) { $('#panel').close(); showPanel(); } }
+}
+for (const q of ['(device-posture: folded)', '(horizontal-viewport-segments: 2)', '(vertical-viewport-segments: 2)']) matchMedia(q).addEventListener?.('change', () => size());
+function aim(dt) {
+  const half = docked || fold, x = spread === 'wide' && half ? .26 : .5, y = spread === 'tall' && half ? .3 : .5, k = Math.min(1, dt * 10);
+  focus.x += (x - focus.x) * k; focus.y += (y - focus.y) * k;
+}
+// Left thumb: drag to steer, tap to walk to that spot.
+let stick = null;
+const inStickZone = e => spread && e.pointerType !== 'mouse' && !docked && e.clientX < innerWidth * .4 && e.clientY > innerHeight * .5;
+function moveStick(e) {
+  let x = e.clientX - stick.x, y = e.clientY - stick.y; const l = Math.hypot(x, y);
+  if (!stick.on && l < 10) return;
+  if (!stick.on) { stick.on = true; walkTo = null; chase = false; const s = $('#stick'); s.hidden = false; s.style.left = stick.x + 'px'; s.style.top = stick.y + 'px'; }
+  if (l > 46) { x *= 46 / l; y *= 46 / l; }
+  stick.dx = l > 8 ? x : 0; stick.dy = l > 8 ? y : 0;
+  $('#stick i').style.transform = `translate(${x}px,${y}px)`;
+}
+function endStick() { stick = null; $('#stick').hidden = true; }
 view.addEventListener('pointerdown', e => {
   if (!playing || !pos) return;
   document.activeElement?.blur(); const w = toWorld(e);
@@ -108,15 +141,21 @@ view.addEventListener('pointerdown', e => {
   if (hit) return target(hit[0]);
   const npc = NPCS.find(n => Math.hypot(n.x - w.x, n.y - .6 - w.y) < .9);
   if (npc && far(npc) < 3.4) return open(npc.id);
-  chase = false; held = e; walkTo = w; try { view.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+  if (!stick && inStickZone(e)) stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, w };
+  else if (!held) { chase = false; held = e; walkTo = w; }
+  try { view.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
 });
-view.addEventListener('pointermove', e => { if (held) held = e; });
-for (const t of ['pointerup', 'pointercancel']) view.addEventListener(t, () => { held = null; });
+view.addEventListener('pointermove', e => { if (stick?.id === e.pointerId) moveStick(e); else if (held?.pointerId === e.pointerId) held = e; });
+for (const t of ['pointerup', 'pointercancel']) view.addEventListener(t, e => {
+  if (held?.pointerId === e.pointerId) held = null;
+  if (stick?.id === e.pointerId) { if (!stick.on && t === 'pointerup') { chase = false; walkTo = stick.w; } endStick(); }
+});
 
 function steer() {
   let x = 0, y = 0;
   for (const k of keys) { x += DIR[k][0]; y += DIR[k][1]; }
-  if (!x && !y) {
+  if (stick?.on) { x = stick.dx; y = stick.dy; }
+  if (!x && !y && !stick?.on) {
     if (held) walkTo = toWorld(held);
     const foe = chase && ents.get(me.foe);
     if (foe) { const r = CLASSES[me.cls].range + (foe.kind === 'dragon' ? 1 : -.25); if (far(foe) > r) { x = foe.x - pos.x; y = foe.y - pos.y; } }
@@ -130,16 +169,23 @@ function steer() {
 
 // ---- drawing ----
 function size() {
+  layout();
   dpr = Math.min(2, devicePixelRatio || 1); view.width = innerWidth * dpr; view.height = innerHeight * dpr;
-  S = Math.max(38, Math.min(72, Math.min(innerWidth / 9.5, innerHeight / 9.5)));
+  const across = spread ? 11.5 : 9.5; // a bigger screen shows more of the island, not just bigger tiles
+  S = Math.max(38, Math.min(72, Math.min(innerWidth, innerHeight) / across));
 }
 addEventListener('resize', size); size();
+// Keep the chat box above the on-screen keyboard.
+const vv = window.visualViewport;
+const lift = () => document.body.style.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px');
+vv?.addEventListener('resize', lift); vv?.addEventListener('scroll', lift);
 const map = mapImage(world), mg = $('#map').getContext('2d');
 const demo = { cls: 'mage', x: 47.6, y: 58.6, face: -1, look: { pet: 'fox', cloak: 'heather' } }, demo2 = { cls: 'warrior', x: 38.6, y: 58.9, face: 1, look: {} };
 let last = performance.now(), stuck = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (ms - last) / 1000), t = ms / 1000; last = ms;
+  aim(dt);
   const self = playing && me && ents.get(me.id);
   if (self) {
     pos ||= { x: self.tx, y: self.ty };
@@ -150,7 +196,9 @@ function frame(ms) {
     self.moving = !!l; if (x) self.face = Math.sign(x); self.x = pos.x; self.y = pos.y;
     cam.x += (pos.x - cam.x) * Math.min(1, dt * 9); cam.y += (pos.y - .5 - cam.y) * Math.min(1, dt * 9);
     if (Math.hypot(pos.x - cam.x, pos.y - cam.y) > 12) cam = { ...pos };
-  } else if (!playing) { cam.x = 43 + Math.sin(t * .1) * .5; cam.y = 58; } // lakeshore, behind the title
+  } else if (!playing) { // lakeshore, behind the title
+    const [cx, cy, ax, bx, y] = spread === 'wide' ? [52, 58, 46, 49.6, 60.7] : spread === 'tall' ? [46.5, 62, 44.6, 48.4, 60.6] : [43, 58, 38.6, 47.6, 58.8];
+    cam.x = cx + Math.sin(t * .1) * .4; cam.y = cy; demo2.x = ax; demo.x = bx; demo.y = demo2.y = y; }
   for (const e of ents.values()) {
     e.swing = Math.max(0, e.swing - dt * 5);
     if (e === self) continue;
@@ -158,7 +206,7 @@ function frame(ms) {
     if (e.kind) e.moving = Math.hypot(dx, dy) > .04;
   }
   const W = innerWidth / S / 2, H = innerHeight / S / 2;
-  const x0 = cam.x - W, x1 = cam.x + W, y0 = cam.y - H, y1 = cam.y + H, k = S * dpr;
+  const x0 = cam.x - W * 2 * focus.x, x1 = x0 + W * 2, y0 = cam.y - H * 2 * focus.y, y1 = y0 + H * 2, k = S * dpr;
   g.setTransform(k, 0, 0, k, Math.round(-x0 * k), Math.round(-y0 * k));
   drawGround(g, world, x0, y0, x1, y1, t);
   if (walkTo && !held) { g.strokeStyle = '#fff9'; g.lineWidth = .06; g.beginPath(); g.ellipse(walkTo.x, walkTo.y, .25 + Math.sin(t * 6) * .04, .12, 0, 0, 7); g.stroke(); }
@@ -233,7 +281,10 @@ function hud() {
   if ($('#panel').open) render();
 }
 function buildActions() {
-  const c = CLASSES[me.cls], act = (n, k, f) => { const b = make('button', { type: 'button' }, n, make('small', { textContent: k }), make('i')); b.onclick = f; return b; };
+  const c = CLASSES[me.cls], act = (n, k, f) => { const b = make('button', { type: 'button' }, n, make('small', { textContent: k }), make('i')); 
+    // Act on touch-down: iOS does not send clicks for a second finger while the first is steering.
+    b.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); f(); } };
+    b.onclick = e => { if (e.detail === 0) f(); }; return b; };
   $('#actions').replaceChildren(act('Attack', 'Space', attack), act(c.skills[0].name, '1', () => useSkill(0)), act(c.skills[1].name, '2', () => useSkill(1)), act('Potion', 'Q', () => send({ t: 'potion' })));
 }
 let talkTo = null;
@@ -241,7 +292,7 @@ function cooldowns(ms) {
   if (!pos) return;
   const b = $('#actions').children, c = CLASSES[me.cls].skills, el = (ms - meAt) / 1000;
   [c[0].cd, c[1].cd, 8].forEach((cd, i) => { b[i + 1].lastChild.style.transform = `scaleY(${Math.max(0, (me.cds[i] - el) / cd)})`; });
-  setText(b[3].children[0], `Q, ${me.pot} left`);
+  const touch = coarse(); ['Space', '1', '2', `Q, ${me.pot} left`].forEach((k, i) => setText(b[i].children[0], touch ? i === 3 ? `${me.pot} left` : '' : k));
   setText($('#zone'), ZONES[Math.hypot(pos.x - LAIR.x, pos.y - LAIR.y) < 9 ? 'ash' : zoneAt(pos.x, pos.y)] + (solo ? '' : `, ${online} online`));
   const foe = ents.get(me.foe); $('#foe').hidden = !foe;
   if (foe) { setText($('#foe strong'), `${MOBS[foe.kind].name}, level ${MOBS[foe.kind].lvl}`); bar('#foe', foe.hp, foe.max); }
@@ -261,7 +312,7 @@ const ICON = {
   potion: 'M9 1h6v3h-1v5a7 7 0 11-4 0V4H9z', cloak: 'M9 2h6l6 20-9-2-9 2z', aura: 'M12 1c1 6 7 8 7 14a7 7 0 01-14 0c0-3 2-4 3-7 1 2 2 2 2 4 2-3 1-7 2-11z', pet: 'M4 2l5 4h6l5-4v11c0 5-4 9-8 9s-8-4-8-9zM8 11v2h2v-2zm6 0v2h2v-2z' };
 const RC = ['#d5ddd2', '#a6dc7c', '#7cc8ff', '#ffcf5a'];
 function icon(k, c) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', ICON[k]); p.setAttribute('fill', c); p.setAttribute('fill-rule', 'evenodd'); s.append(p); return s; }
-const btn = (label, msg, go, off) => { const b = make('button', { textContent: label, className: go ? 'go' : '', disabled: !!off }); b.onclick = () => { send(msg); send({ t: 'move', x: 0, y: 0 }); }; return b; };
+const btn = (label, msg, go, off) => { const b = make('button', { textContent: label, className: go ? 'go' : '', disabled: !!off }); b.onclick = () => send(msg); return b; };
 const row = (ic, name, cls, sub, ...b) => make('div', { className: 'row' }, ic, make('div', {}, make('b', { textContent: name, className: cls }), make('small', { textContent: sub })), make('div', {}, ...b));
 const para = (m, c = '') => make('p', { textContent: m, className: c });
 const EFFECT = { weapon: n => `+${n} damage`, armor: n => `+${n} defence`, charm: n => `+${n * 3} health` };
@@ -279,17 +330,21 @@ const PANELS = {
     ...(!me.quest.on ? [btn('Accept quest', { t: 'quest' }, true)] : done ? [btn('Collect reward', { t: 'quest' }, true)] : [])]]; },
   wardrobe: () => ['Wardrobe', [para(`You have ${me.embers} embers.`), para(solo ? 'Looks only: nothing here makes you stronger. These are free test embers, and no real money is involved.' : 'Looks only: nothing here makes you stronger.', 'fine'),
     ...Object.entries(COSMETICS).map(([id, c]) => { const own = me.owned.includes(id), on = me.look[c.slot] === id; return row(icon(c.slot, c.color), c.name, '', own ? on ? 'Wearing now' : 'Owned' : `${c.price} embers`, btn(own ? on ? 'Take off' : 'Wear' : 'Get', { t: 'cosmetic', id }, !own, !own && me.embers < c.price)); })]],
-  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Tab next target, E talk, B bag, Enter chat.', 'fine')]],
+  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Tab next target, E talk, B bag, Enter chat.', 'fine')]],
 };
 let shown = null, drawn = '';
-function open(k) { if (!me) return; shown = k; drawn = ''; keys.clear(); walkTo = null; if (!$('#panel').open) $('#panel').showModal(); render(); }
+function open(k) { if (!me) return; shown = k; drawn = ''; keys.clear(); walkTo = null; if (!$('#panel').open) showPanel(); render(); }
+// On a spread screen the panel takes one side of the fold and the game stays live on the other.
+function showPanel() { docked = !!spread; document.body.toggleAttribute('data-docked', docked); endStick(); docked ? $('#panel').show() : $('#panel').showModal(); }
+$('#panel').addEventListener('close', () => { if ($('#panel').open) return; docked = false; document.body.removeAttribute('data-docked'); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && docked) $('#panel').close(); });
 function render() {
   const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.eq, me.quest, me.embers, me.owned, me.look, me.dmg]);
   if (sig === drawn) return; drawn = sig;
   const [h, kids] = PANELS[shown](); $('#panel h2').textContent = h; $('#body').replaceChildren(...kids);
 }
 $('#shut').onclick = () => $('#panel').close();
-$('#panel').onclick = e => { if (e.target === $('#panel')) $('#panel').close(); };
+$('#panel').onclick = e => { if (!docked && e.target === $('#panel')) $('#panel').close(); };
 
 // ---- title screen ----
 let cls = 'warrior';

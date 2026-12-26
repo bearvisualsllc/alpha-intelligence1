@@ -2,7 +2,8 @@
 // Light comes from the upper left throughout.
 import { N, T, hash, noise } from './shared/world.js';
 import { COSMETICS } from './shared/rules.js';
-const TAU = Math.PI * 2, RES = 64, CH = 10;
+const TAU = Math.PI * 2, CH = 10;
+const RES = (globalThis.devicePixelRatio || 1) >= 2 ? 96 : 64; // sharper ground on phone and foldable screens
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 const LAYERS = [ // [tiles it covers, radius, two shades]
@@ -17,6 +18,7 @@ const LAYERS = [ // [tiles it covers, radius, two shades]
   [t => t === T.PLAZA, .8, ['#c9c1ad', '#c9c1ad']],
 ];
 const chunks = new Map();
+let keep = 20;
 function chunk(w, cx, cy) {
   const key = cx + ',' + cy;
   let c = chunks.get(key);
@@ -49,12 +51,16 @@ function chunk(w, cx, cy) {
     if (t === T.PATH && a < .4) dot(px, py, .06 + b * .05, '#b18f60');
   });
   chunks.set(key, c);
-  if (chunks.size > 30) chunks.delete(chunks.keys().next().value);
+  while (chunks.size > keep) chunks.delete(chunks.keys().next().value);
   return c;
 }
 export function drawGround(g, w, x0, y0, x1, y1, t) {
   for (let cy = Math.floor(y0 / CH); cy <= Math.floor(y1 / CH); cy++) for (let cx = Math.floor(x0 / CH); cx <= Math.floor(x1 / CH); cx++)
     g.drawImage(chunk(w, cx, cy), cx * CH, cy * CH, CH + .02, CH + .02);
+  // Paint at most one off-screen chunk per frame, so walking never has to stop for a new one.
+  const ax = Math.floor((x0 - 4) / CH), bx = Math.floor((x1 + 4) / CH), ay = Math.floor((y0 - 4) / CH), by = Math.floor((y1 + 4) / CH);
+  keep = Math.max(20, (bx - ax + 1) * (by - ay + 1) + 2);
+  ahead: for (let cy = ay; cy <= by; cy++) for (let cx = ax; cx <= bx; cx++) if (!chunks.has(cx + ',' + cy)) { chunk(w, cx, cy); break ahead; }
   g.strokeStyle = '#ffffff55'; g.lineWidth = .05; g.lineCap = 'round'; g.beginPath();
   for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) {
     const T0 = x < 0 || y < 0 || x >= N || y >= N ? 0 : w.tile[y * N + x], h = hash(x, y, 50);
