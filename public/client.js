@@ -1,6 +1,6 @@
 import { MODE } from './config.js';
 import { makeWorld, step, zoneAt, ZONES, NPCS, SITES, N, LAIR } from './shared/world.js';
-import { CLASSES, MOBS, COSMETICS, RARITY, ATTR, ATTR_MAX, FORM, cleanForm, spent, respecCost, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
+import { CLASSES, MOBS, COSMETICS, RARITY, gearOf, ATTR, ATTR_MAX, FORM, cleanForm, spent, respecCost, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
 import { CHAPTERS, REMARKS, stepOf, textOf } from './shared/story.js';
 import { drawGround, drawProp, drawHero, drawMob, drawBridge, drop, glow, mapImage } from './art.js';
 import { createStage, createPortrait } from './stage.js';
@@ -57,7 +57,7 @@ function receive(m) {
       const { x, y, ...rest } = o; Object.assign(e, rest, { tx: x, ty: y });
       if (Math.hypot(e.x - x, e.y - y) > 4) { e.x = x; e.y = y; }
     };
-    for (const [id, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form] of m.players) put(id, { p: 1, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form });
+    for (const [id, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form, gear] of m.players) put(id, { p: 1, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form, gear });
     for (const [id, x, y, hp, kind, face, slow] of m.mobs) put(id, { x, y, hp, max: MOBS[kind].hp, kind, face, slow });
     for (const id of ents.keys()) if (!seen.has(id)) ents.delete(id);
   }
@@ -466,14 +466,14 @@ const PANELS = {
       return make('section', { className: i > s.ch ? 'chapter later' : 'chapter' }, make('i', { textContent: c.n }), make('div', {}, make('h3', { textContent: i > s.ch ? 'Not yet told' : c.title }), make('small', { textContent: `${c.place}, ${c.xp} XP${i < s.ch ? ', finished' : ''}` }),
         ...mine[c.id].filter(k => f[k]).map(k => para(LOOK[k][f[k]])), ...(st ? [make('b', { textContent: st.goal })] : []))); }),
       para(s.ch > 2 ? 'Chapter 4 is still being written. Maren has hunts for you in the meantime.' : 'Follow the yellow dot on the map to the next step.', 'fine')], true]; },
-  hero: () => { portrait?.set(me.cls, me.form, me.look); setTimeout(() => portrait?.start()); const pct = n => Math.round(n * 100) + '%';
+  hero: () => { portrait?.set(me.cls, me.form, me.look, gearOf(me)); setTimeout(() => portrait?.start()); const pct = n => Math.round(n * 100) + '%';
     return ['Hero', [...(portrait ? [portrait.canvas] : []), para(`${me.name}, level ${me.lvl} ${CLASSES[me.cls].name.toLowerCase()}`, 'who'),
       make('dl', { className: 'stats' }, ...[['Health', me.maxhp], ['Mana', me.maxmp], ['Damage', me.dmg], ['Defence', me.def], ['Critical', pct(me.crit)], ['Skill power', pct(me.power)]].map(([k, v]) => make('div', {}, make('dt', { textContent: k }), make('dd', { textContent: v })))),
       para(me.points ? `You have ${me.points} ${me.points === 1 ? 'point' : 'points'} to place.` : me.lvl < 20 ? 'You get 2 points to place at every level.' : 'All points placed.', me.points ? 'points' : 'fine'),
       ...Object.entries(ATTR).map(([k, a]) => { const n = me.attr[k] || 0, b = btn('+', { t: 'raise', k }, me.points > 0, !me.points || n >= ATTR_MAX); b.setAttribute('aria-label', `Raise ${a.name}`); b.classList.add('plus'); return make('div', { className: 'row attr' }, make('strong', { textContent: n }), make('div', {}, make('b', { textContent: a.name }), make('small', { textContent: `${a.blurb}. ${a.each} each` })), make('div', {}, b)); }),
       ...(spent(me) ? [far(NPCS.find(n => n.id === 'elder')) < 3 ? btn(`Reset level points, ${respecCost(me)} gold`, { t: 'respec' }, false, me.gold < respecCost(me)) : para('Stand beside Elder Maren in town to reset your points for gold.', 'fine')] : []),
       go('Change how you look', () => open('looks'))]]; },
-  looks: () => ['Your look', [...(portrait ? [portrait.canvas] : []), ...looks(draft ||= { ...me.form }, me.cls, () => portrait?.set(me.cls, draft, me.look)), go('Save this look', () => { send({ t: 'restyle', form: draft }); draft = null; open('hero'); }, 'go')]],
+  looks: () => ['Your look', [...(portrait ? [portrait.canvas] : []), ...looks(draft ||= { ...me.form }, me.cls, () => portrait?.set(me.cls, draft, me.look, gearOf(me))), go('Save this look', () => { send({ t: 'restyle', form: draft }); draft = null; open('hero'); }, 'go')]],
   bag: () => ['Bag', [
     make('p', { className: 'sum' }, ...[`${me.gold} gold`, `${me.dmg} damage`, `${me.def} defence`, `${me.bag.length} of 20 full`].map(m => make('span', { textContent: m }))),
     ...['weapon', 'armor', 'charm'].map(s => me.eq[s] ? itemRow(me.eq[s], make('span', { textContent: 'Worn', className: 'fine' })) : row(icon(s, '#4b7773'), `No ${s}`, '', 'Defeat monsters to find one')),

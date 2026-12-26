@@ -74,6 +74,8 @@ export const RARITY = [
 export const GEAR = { weapon: { warrior: 'sword', ranger: 'bow', mage: 'staff' }, armor: 'coat', charm: 'charm' };
 export const PREFIX = { slime: 'Damp', boar: 'Bristle', wolf: 'Moorfang', bones: 'Drowned', imp: 'Cinder', dragon: 'Vharox' };
 
+// What others can see of a hero's gear: 0 for an empty slot, 1 Common to 4 Legendary, for weapon, armor and charm.
+export const gearOf = p => ['weapon', 'armor', 'charm'].map(s => p.eq?.[s] ? p.eq[s].rar + 1 : 0);
 export const need = l => Math.round(50 * l ** 1.7);
 export const sellPrice = it => Math.round(it.pow * (1 + it.rar) * .9) + 2;
 export function stats(p) {

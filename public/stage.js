@@ -6,6 +6,7 @@ import { buildHeights, H, U, ground, water, kits, plant } from './land.js';
 import { person, pet, creature, RIM } from './actors.js';
 import { dotTexture } from './paint.js';
 const { Vector3, Color } = THREE, FOV = 24, PITCH = .9, mix = (a, b, k) => a + (b - a) * k, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), RAD = Math.PI / 180;
+export const parseGear = s => [...(s || '000')].map(Number);
 export const parseForm = s => typeof s === 'string' ? Object.fromEntries(['build', 'skin', 'hair', 'tint', 'beard', 'dye', 'hat'].map((k, i) => [k, +s[i]])) : s;
 
 const LIGHT = [ // full day, dusk, night
@@ -123,7 +124,7 @@ export function createStage(canvas, world, { quality } = {}) {
       if (story?.linn) { const c = actor('linn', 'l' + story.hurt, () => person('linn', { hurt: story.hurt })), o = story.linn; pose(c, o.x, o.y, pos ? Math.atan2(pos.x - o.x, pos.y - o.y) : 0, t, dt, { seed: 5 }); }
       for (const e of ents.values()) {
         const aim = e.aim && t - e.aim.at < .9 ? e.aim.o : null; let dir = e.dir ?? (e.face < 0 ? -1.1 : 1.1); const vx = e.x - (e.lx ?? e.x), vy = e.y - (e.ly ?? e.y); e.lx = e.x; e.ly = e.y; if (aim) dir = Math.atan2(aim.x - e.x, aim.y - e.y); else if (e.moving && Math.hypot(vx, vy) > .004) dir = Math.atan2(vx, vy); e.dir = dir;
-        const c = e.p ? actor(e.id, e.cls + e.form + say(e.look?.cloak || 0), () => person(e.cls, { form: parseForm(e.form), look: e.look })) : actor(e.id, e.kind, () => creature(e.kind));
+        const c = e.p ? actor(e.id, e.cls + e.form + e.gear + say(e.look?.cloak || 0), () => person(e.cls, { form: parseForm(e.form), look: e.look, gear: parseGear(e.gear) })) : actor(e.id, e.kind, () => creature(e.kind));
         const hit = e.flash && e.flash !== c.flash; c.flash = e.flash; pose(c, e.x, e.y, dir, t, dt, { moving: e.moving, swing: e.swing, dead: e.dead, fast: e.fast, dash: e.dash, seed: e.seed, hit, wind: e.wind > t, breath: e.breath > t });
         c.x = e.x; c.y = e.y; c.mob = !e.p; if (!e.p && e.slow && Math.random() < dt * 14) spark(e.x + rnd(.4), e.y + rnd(.4), .2 + Math.random() * .6, { c: '#cfeeff', vy: .3, s: .14, d: .7 });
         if (e.p) { follow(c, e.dead ? null : e.look?.pet || null, e.x, e.y, t, dt); if (e.look?.aura && !e.dead && Math.random() < dt * 16) { const col = COSMETICS[e.look.aura].color; e.look.aura === 'leaves' ? spark(e.x + rnd(.7), e.y + rnd(.7), 1.9, { c: ['#e8743b', '#d99a2c', '#b5422a'][Math.floor(Math.random() * 3)], kind: 2, vy: -.75, drag: 0, sway: Math.random() * 9 + 1, s: .17, s1: .13, d: 2.2, slow: 1 }) : spark(e.x + rnd(.3), e.y + rnd(.3), .05, { c: Math.random() < .4 ? '#ffc65a' : col, vy: .8 + Math.random(), sway: Math.random() * 9 + 1, s: .17, d: 1.2 }); } if (e.fast && e.moving && Math.random() < dt * 30) spark(e.x, e.y, .1, { c: '#d9ceb0', kind: 0, a: .4, vy: .4, s: .2, s1: .5, d: .5 }); }
@@ -150,12 +151,12 @@ export function createPortrait() {
   canvas.className = 'portrait'; canvas.setAttribute('aria-label', 'Your hero. Drag to turn.'); canvas.setAttribute('role', 'img');
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, .1, 30), key = new THREE.DirectionalLight('#ffdcae', 3.6), back = new THREE.DirectionalLight('#8fc4cf', 1.3); key.position.set(-2.5, 3.5, 4); back.position.set(3, 2.5, -4); scene.add(key, back, new THREE.HemisphereLight('#b9ccd0', '#6a5240', 2));
   let body = null, sig = '', spin = .35, drag = null, last = performance.now(), swing = 0, on = false, w = 0, h = 0;
-  const set = (cls, form, look = {}) => { const s = JSON.stringify([cls, form, look.cloak]); if (s === sig) return; sig = s; if (body) { scene.remove(body.group); body.dispose(); } body = person(cls, { form, look }); scene.add(body.group); };
+  const set = (cls, form, look = {}, gear) => { const s = JSON.stringify([cls, form, look.cloak, gear]); if (s === sig) return; sig = s; if (body) { scene.remove(body.group); body.dispose(); } body = person(cls, { form, look, gear }); scene.add(body.group); };
   const draw = (t, dt, W, HH, pr, close = 0) => { if (w !== W || h !== HH) { w = W; h = HH; R.setPixelRatio(pr); R.setSize(W, HH, false); } cam.aspect = W / HH; const tall = 2.35, d = tall / (2 * Math.tan(12 * RAD)) * Math.max(1, 1.02 / cam.aspect); cam.position.set(0, 1.15 + close * .35, d * (1 - close * .5)); cam.lookAt(0, .95 + close * .5, 0); cam.updateProjectionMatrix(); body.group.rotation.y = spin; body.update(t, dt, { swing, seed: 1 }); R.render(scene, cam); };
   canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, s: spin, far: 0 }; try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic */ } });
   canvas.addEventListener('pointermove', e => { if (drag) { spin = drag.s + (e.clientX - drag.x) * .012; drag.far = Math.max(drag.far, Math.abs(e.clientX - drag.x)); } });
   canvas.addEventListener('pointerup', () => { if (drag && drag.far < 5) swing = 1; drag = null; });
   const loop = ms => { if (!canvas.isConnected || !canvas.clientWidth) { on = false; return; } requestAnimationFrame(loop); const dt = Math.min(.05, (ms - last) / 1000); last = ms; swing = Math.max(0, swing - dt * 3); if (body) draw(ms / 1000, dt, canvas.clientWidth, canvas.clientHeight, Math.min(2, devicePixelRatio || 1)); };
   return { canvas, set, start() { if (!on) { on = true; last = performance.now(); requestAnimationFrame(loop); } }, act() { swing = 1; },
-    card(cls, form, to, size) { const s = spin; set(cls, form); spin = .45; for (let i = 0; i < 12; i++) body.update(i * .05, .05, {}); draw(.6, .05, size, size, 1, .55); to.drawImage(canvas, 0, 0, size, size); spin = s; w = 0; } };
+    card(cls, form, to, size) { const s = spin; set(cls, form, {}, [2, 2, 0]); spin = .45; for (let i = 0; i < 12; i++) body.update(i * .05, .05, {}); draw(.6, .05, size, size, 1, .55); to.drawImage(canvas, 0, 0, size, size); spin = s; w = 0; } };
 }

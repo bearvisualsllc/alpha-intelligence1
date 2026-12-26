@@ -2,7 +2,7 @@
 // clients send intentions, and every outcome is decided here.
 import { makeWorld, step, SPAWN, TOWN, LAIR, NPCS, SITES, N, zoneAt } from './world.js';
 import { CHAPTERS, stepOf, newStory } from './story.js';
-import { STEP, REACT_LEVEL, SPEED, MAX_LEVEL, BAG, POTION_PRICE, SIGHT, CLASSES, MOBS, COSMETICS, RARITY, GEAR, PREFIX, questAt, need, sellPrice, stats, ATTR, ATTR_MAX, unspent, spent, respecCost, cleanForm } from './rules.js';
+import { STEP, REACT_LEVEL, SPEED, MAX_LEVEL, BAG, POTION_PRICE, SIGHT, CLASSES, MOBS, COSMETICS, RARITY, GEAR, PREFIX, questAt, need, sellPrice, stats, ATTR, ATTR_MAX, unspent, spent, respecCost, cleanForm, gearOf } from './rules.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const r2 = n => Math.round(n * 100) / 100;
@@ -276,7 +276,7 @@ export class Game {
   snapshot(p) {
     const players = [], mobs = [];
     for (const o of this.players.values()) if (o === p || dist(o, p) < SIGHT)
-      players.push([o.id, r2(o.x), r2(o.y), Math.ceil(o.hp), stats(o).maxhp, o.lvl, o.name, o.cls, o.look, o.face, o.dx || o.dy ? 1 : 0, o.dead ? 1 : 0, Object.values(o.form).join('')]);
+      players.push([o.id, r2(o.x), r2(o.y), Math.ceil(o.hp), stats(o).maxhp, o.lvl, o.name, o.cls, o.look, o.face, o.dx || o.dy ? 1 : 0, o.dead ? 1 : 0, Object.values(o.form).join(''), gearOf(o).join('')]);
     for (const m of this.mobs.values()) if (!m.dead && dist(m, p) < SIGHT && (!m.owner || m.owner === p.id))
       mobs.push([m.id, r2(m.x), r2(m.y), Math.ceil(m.hp), m.kind, m.face, this.time < m.slow || this.time < m.pin ? 1 : 0]);
     p.send({ t: 'snap', players, mobs, online: this.players.size });

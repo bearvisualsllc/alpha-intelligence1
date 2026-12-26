@@ -214,3 +214,12 @@ test('looks are cleaned, saved and never change stats', () => {
   const old = newProfile('Bo', 'ranger'); delete old.form; delete old.attr; old.lvl = 7;
   const q = g.join(old, () => {}); assert.equal(unspent(q), 12); assert.equal(q.form.build, FORM.build[1]);
 });
+
+test('other players see which gear a hero wears', () => {
+  const g = new Game(() => .5), seen = [], prof = newProfile('Ann', 'warrior'), p = g.join(prof, m => seen.push(m));
+  const row = () => { g.tick(.1); return seen.filter(m => m.players).at(-1).players.find(r => r[0] === p.id); };
+  assert.equal(row()[13], '000');
+  p.bag = [{ id: 1, slot: 'armor', rar: 2, lvl: 1, name: 'Damp coat', pow: 3 }];
+  g.handle(p.id, { t: 'equip', id: 1 });
+  assert.equal(row()[13], '030');
+});

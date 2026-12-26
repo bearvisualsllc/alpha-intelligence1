@@ -51,26 +51,53 @@ function beard(f, tint) {
 }
 
 // What each kind of person wears, listed by the joint it hangs from.
-function outfit(kind, dye, f, cloakCol) {
-  const c = dye, d = darker(dye, .35), l = lighter(dye, .25), leather = '#6e4a30', dark = '#3f2d22', steel = '#8d989a', brass = '#c49a45', cream = '#d9c9a5', b = [.88, 1, 1.16][f.build];
+// Gear tiers: 0 nothing worn, 1 Common, 2 Fine, 3 Rare, 4 Legendary. Townsfolk use the plain look.
+export const METAL = ['#6d655b', '#7b8182', '#98a3a6', '#587ea6', '#cf9f3f'], TRIM = ['#5d4634', '#75624a', '#c49a45', '#dfe8ee', '#8e2f22'], GLOW = [null, '#cfd8c8', '#a8e86a', '#58b4ff', '#ffb03a'];
+function outfit(kind, dye, f, cloakCol, tier = 2) {
+  const c = dye, d = darker(dye, .35), l = lighter(dye, .25), leather = '#6e4a30', dark = '#3f2d22', steel = METAL[tier], brass = TRIM[tier], cream = '#d9c9a5', b = [.88, 1, 1.16][f.build];
   const o = { torso: [], hips: [], head: [], upper: [], fore: [], thigh: [], shin: [] }, chest = (col, s = 1) => part(spun([[.1, 0], [.15, .02], [.142, .14], [.178, .32], [.165, .42], [.07, .5]], col), col, { scale: [b * s * 1.08, 1, b * s * .74], y0: 0, y1: .5, low: .62 });
   const belt = (col = dark) => [part(new THREE.CylinderGeometry(.158, .16, .07, 14), col, { at: [0, .03, 0], scale: [b * 1.08, 1, b * .8] }), box(.07, .07, .03, brass, { at: [0, .03, .13 * b] })];
   const boots = (col = dark) => { o.shin.push(tube(.075, .065, .33, col, { at: [0, -.02, 0] }), box(.12, .08, .21, darker(col, .15), { at: [0, -.335, .04] }), tube(.085, .08, .06, lighter(col, .15), { at: [0, -.01, 0] })); };
   const skirt = (len, r, col, n = 16) => part(new THREE.CylinderGeometry(.15, r, len, n, 3, true), col, { at: [0, .04 - len / 2, 0], scale: [b * 1.08, 1, b * .85], y0: -len, y1: .02, low: .55 });
+  const spike = (x, y, z, h, rz, col = brass) => cone(.026, h, col, { at: [x, y, z], rot: [0, 0, rz] }, 6);
   if (kind === 'warrior') {
-    o.torso.push(chest(c), part(new THREE.SphereGeometry(.2, 20, 14, 0, TAU, 0, 1.75), steel, { at: [0, .25, .012], scale: [b * 1.03, 1.05, b * .86], low: .7, y0: .05, y1: .45 }), part(new THREE.TorusGeometry(.09, .03, 6, 14), steel, { at: [0, .46, 0], rot: [1.57, 0, 0] }), box(.04, .19, .02, brass, { at: [0, .3, .168 * b], rot: [-.12, 0, 0] }), ...belt());
-    o.hips.push(skirt(.34, .22, c), ...[-1, 0, 1].map(i => box(.1, .2, .03, steel, { at: [i * .11, -.1, .155 * b - abs(i) * .025], rot: [-.14, i * .4, 0] })));
-    o.upper.push(tube(.066, .056, .25, d), part(new THREE.SphereGeometry(.115, 12, 7, 0, TAU, 0, 1.6), steel, { at: [0, -.02, 0], scale: [1.05, .95, 1.1], low: .7, y0: -.1, y1: .1 }), part(new THREE.TorusGeometry(.105, .014, 5, 14), brass, { at: [0, -.04, 0], rot: [1.57, 0, 0] }));
-    o.fore.push(tube(.062, .052, .2, steel), part(new THREE.TorusGeometry(.055, .012, 5, 10), brass, { at: [0, -.03, 0], rot: [1.57, 0, 0] })); o.thigh.push(tube(.085, .07, .36, d)); boots('#59483c'); o.shin.push(box(.09, .2, .04, steel, { at: [0, -.13, .06] }), ball(.055, steel, { at: [0, 0, .04] }));
+    const plate = (k, y, h, th = 1.75) => part(new THREE.SphereGeometry(.2, 20, 14, 0, TAU, 0, th), steel, { at: [0, y, .012], scale: [b * k, h, b * k * .835], low: .7, y0: .05, y1: .45 }), pad = (r, y, th = 1.6) => part(new THREE.SphereGeometry(r, 14, 8, 0, TAU, 0, th), tier ? steel : leather, { at: [0, y, 0], scale: [1.05, .95, 1.1], low: .7, y0: y - .1, y1: y + .1 });
+    o.torso.push(chest(c), ...belt()); o.hips.push(skirt(.34, .22, c));
+    o.upper.push(tube(.066, .056, .25, d), pad(tier ? [0, .1, .115, .13, .14][tier] : .088, -.02)); o.thigh.push(tube(.085, .07, .36, d)); boots('#59483c');
+    o.fore.push(tube(.062, .052, .2, tier > 1 ? steel : leather));
+    if (!tier) o.torso.push(chest('#7a5a3c', 1.04), ...[-1, 0, 1].map(i => box(.012, .3, .02, dark, { at: [i * .07, .26, .145 * b - abs(i) * .012] }))); // a quilted jack
+    if (tier === 1) o.torso.push(chest('#6e5138', 1.03), plate(.98, .27, .85, 1.45));
+    if (tier > 1) {
+      o.torso.push(plate(1.03, .25, 1.05), part(new THREE.TorusGeometry(.09, .03, 6, 14), steel, { at: [0, .46, 0], rot: [1.57, 0, 0] }), box(.04, .19, .02, brass, { at: [0, .3, .168 * b], rot: [-.12, 0, 0] }));
+      o.hips.push(...(tier > 2 ? [-2, -1, 0, 1, 2] : [-1, 0, 1]).map(i => box(.1, tier > 2 ? .24 : .2, .03, steel, { at: [i * .105, -.1, .155 * b - abs(i) * abs(i) * .025], rot: [-.14, i * .4, 0] })));
+      o.upper.push(part(new THREE.TorusGeometry([0, 0, .105, .12, .13][tier], .014, 5, 16), brass, { at: [0, -.04, 0], rot: [1.57, 0, 0] })); o.fore.push(part(new THREE.TorusGeometry(.055, .012, 5, 10), brass, { at: [0, -.03, 0], rot: [1.57, 0, 0] }));
+      o.shin.push(box(.09, .2, .04, steel, { at: [0, -.13, .06] }), ball(.055, steel, { at: [0, 0, .04] }));
+    }
+    if (tier > 2) { // layered shoulders, a high collar and a ridged breastplate
+      o.upper.push(pad(.112, -.075, 1.5), part(new THREE.TorusGeometry(.112, .01, 5, 16), brass, { at: [0, -.085, 0], rot: [1.57, 0, 0] }));
+      o.torso.push(part(new THREE.CylinderGeometry(.135, .1, .1, 16, 1, true, .9, TAU - 1.8), steel, { at: [0, .5, -.01], rot: [-.12, 0, 0], scale: [b, 1, .95] }), ...[-1, 1].flatMap(s => [0, 1].map(i => box(.1, .012, .012, brass, { at: [s * .07 * b, .33 - i * .07, .166 * b - i * .006], rot: [0, 0, s * .45] }))));
+      o.fore.push(box(.03, .2, .05, brass, { at: [0, -.1, -.05] })); o.shin.push(spike(0, .05, .085, .1, 0));
+    }
+    if (tier > 3) { o.upper.push(spike(0, .15, 0, .17, 0), spike(0, .12, .07, .12, 0), spike(0, .12, -.07, .12, 0)); o.torso.push(ball(.036, GLOW[4], { at: [0, .37, .172 * b], low: 1 })); }
     if (f.hat) o.head.push(part(new THREE.SphereGeometry(.186, 16, 9, 0, TAU, 0, 1.5), steel, { at: [0, .03, -.005], low: .7, y0: 0, y1: .22 }), part(new THREE.TorusGeometry(.183, .018, 6, 18), brass, { at: [0, .045, -.005], rot: [1.57, 0, 0] }), box(.035, .14, .025, steel, { at: [0, .0, .178] }), ...[-1, 1].map(s => box(.03, .15, .12, steel, { at: [s * .165, -.04, .01], rot: [0, 0, s * .1] })), ...[0, 1, 2, 3, 4].map(i => part(new THREE.CapsuleGeometry(.03, .1, 3, 6), c, { at: [0, .235 - i * i * .009, .06 - i * .055], rot: [-.5 - i * .22, 0, 0], low: 1 })));
   } else if (kind === 'ranger') {
     o.torso.push(chest(cream), chest(leather, 1.05), box(.035, .52, .02, dark, { at: [0, .26, .148 * b], rot: [0, 0, .55] }), ...belt(), part(new THREE.CylinderGeometry(.06, .05, .4, 8), leather, { at: [-.1, .3, -.17], rot: [.1, 0, -.35] }), ...[0, 1, 2, 3].map(i => box(.012, .14, .035, ['#e9dfc6', '#b5522f'][i % 2], { at: [-.185 + i * .018, .53 + (i % 2) * .02, -.19 + (i % 2) * .03], rot: [.1, 0, -.35] })));
     o.torso.push(part(new THREE.TorusGeometry(.12, .055, 7, 14), c, { at: [0, .43, -.01], rot: [1.45, 0, 0], scale: [b, 1, .95], low: .8 }));
+    const hide = ['', '#7a5233', '#86603a', '#35596a', '#4a1f1d'][tier]; // tougher hides, then scales
+    if (tier) o.torso.push(chest(hide, 1.08), ...(tier > 1 ? [0, 1, 2].map(i => part(new THREE.TorusGeometry(.158 + i * .008, .012, 5, 20), tier > 2 ? steel : dark, { at: [0, .16 + i * .075, 0], rot: [1.57, 0, 0], scale: [b * 1.08, b * .78, 1] })) : []));
+    if (tier > 1) o.upper.push(part(new THREE.SphereGeometry([0, 0, .095, .108, .115][tier], 12, 7, 0, TAU, 0, 1.55), tier > 2 ? steel : hide, { at: [0, -.015, 0], scale: [1, .9, 1.1], low: .75 }));
+    if (tier > 2) { o.upper.push(part(new THREE.SphereGeometry(.09, 12, 7, 0, TAU, 0, 1.5), hide, { at: [0, -.07, 0], low: .75 })); o.fore.push(tube(.06, .053, .16, steel, { at: [0, -.02, 0] })); o.shin.push(box(.085, .2, .035, steel, { at: [0, -.13, .06] })); }
+    if (tier > 3) { o.upper.push(spike(0, .13, 0, .15, 0), spike(0, .1, -.06, .11, 0)); o.torso.push(ball(.03, GLOW[4], { at: [0, .4, .16 * b], low: 1 })); }
     o.hips.push(skirt(.27, .215, c), box(.1, .11, .06, leather, { at: [.17 * b, -.05, .04] })); o.upper.push(tube(.066, .056, .26, c), ball(.076, c, { at: [0, 0, 0] })); o.fore.push(tube(.056, .048, .21, leather), part(new THREE.TorusGeometry(.053, .01, 5, 10), dark, { at: [0, -.08, 0], rot: [1.57, 0, 0] })); o.thigh.push(tube(.083, .066, .36, '#5d5140')); boots(leather);
     if (f.hat) o.head.push(part(new THREE.SphereGeometry(.186, 20, 12, 2.62, TAU - 2.1, 0, 2.3), darker(c, .7), { at: [0, .012, -.03], scale: [1, 1.05, 1.03], low: 1 }), part(new THREE.SphereGeometry(.198, 20, 12, 2.6, TAU - 2.06, 0, 2.2), c, { at: [0, .012, -.03], scale: [1, 1.05, 1.05], low: .6, y0: -.18, y1: .2 }), cone(.11, .2, c, { at: [0, .1, -.19], rot: [-2, 0, 0], low: 1 }), part(new THREE.TorusGeometry(.172, .024, 7, 22, Math.PI * 1.3), l, { at: [0, .025, .068], rot: [-.22, 0, -.47], scale: [.96, 1.04, 1], low: 1 }));
   } else if (kind === 'mage' || kind === 'elder') {
     o.torso.push(chest(c), box(.09, .4, .02, cream, { at: [0, .22, .135 * b] }), ...belt(kind === 'mage' ? leather : dark), part(new THREE.TorusGeometry(.115, .045, 7, 14), l, { at: [0, .44, 0], rot: [1.5, 0, 0], scale: [b, .95, 1] }), part(new THREE.CapsuleGeometry(.035, .07, 3, 6), '#7a4a34', { at: [-.17 * b, -.02, .05] }));
     o.hips.push(skirt(.68, .31, c, 20), part(new THREE.TorusGeometry(.305, .018, 5, 22), l, { at: [0, -.63, 0], rot: [1.57, 0, 0], scale: [b * 1.08, b * .85, 1] }), box(.12, .6, .015, cream, { at: [0, -.29, .2 * b], rot: [-.17, 0, 0] })); o.upper.push(tube(.07, .068, .26, c), ball(.085, c, { at: [0, 0, 0] })); o.fore.push(tube(.066, .1, .19, c), part(new THREE.TorusGeometry(.095, .014, 5, 12), l, { at: [0, -.185, 0], rot: [1.57, 0, 0] })); o.thigh.push(tube(.07, .06, .36, d)); boots(leather);
+    if (kind === 'mage') {
+      if (tier > 1) o.torso.push(part(new THREE.SphereGeometry(.21, 18, 8, 0, TAU, 0, 1.25), tier > 2 ? darker(c, .35) : l, { at: [0, .3, 0], scale: [b * 1.12, .95, b * .88], low: .75, y0: .3, y1: .5 }), part(new THREE.TorusGeometry(.2, .012, 5, 24), brass, { at: [0, .365, 0], rot: [1.57, 0, 0], scale: [b * 1.12, b * .88, 1] }));
+      if (tier > 2) { o.upper.push(part(new THREE.SphereGeometry(.108, 12, 7, 0, TAU, 0, 1.5), steel, { at: [0, .01, 0], scale: [1.05, .9, 1.1], low: .75 }), part(new THREE.TorusGeometry(.108, .012, 5, 16), brass, { at: [0, .005, 0], rot: [1.57, 0, 0] })); for (let i = 0; i < 4; i++) o.hips.push(box(.045, .045, .012, GLOW[tier], { at: [0, -.08 - i * .13, .18 * b + i * .022], rot: [-.17, 0, .785], low: 1 })); }
+      if (tier > 3) o.upper.push(part(new THREE.IcosahedronGeometry(.042, 0), GLOW[4], { at: [0, .15, 0], scale: [.7, 1.7, .7], low: 1 }));
+    }
     if (kind === 'mage' && f.hat) o.head.push(part(new THREE.CylinderGeometry(.33, .345, .022, 20), c, { at: [0, .1, -.01], rot: [-.08, 0, 0], low: 1 }), part(spun([[.182, .1], [.15, .2], [.1, .34], [.05, .46], [.012, .52]], c), c, { low: .75, y0: .1, y1: .5 }), part(new THREE.CapsuleGeometry(.03, .14, 3, 6), c, { at: [0, .54, -.07], rot: [-1.15, 0, 0], low: 1 }), part(new THREE.CylinderGeometry(.18, .186, .045, 18), brass, { at: [0, .135, 0] }));
   } else if (kind === 'bones') {
     const bone = '#cfc9ae';
@@ -96,12 +123,12 @@ function face(f, tint, kind) {
   return out;
 }
 
-function weapon(kind, dye, g) {
-  const grip = '#5a3a26', brass = '#c49a45';
-  if (kind === 'warrior' || kind === 'bones') { const rust = kind === 'bones'; return { r: noUv([part(new THREE.BoxGeometry(.055, .66, .014), rust ? '#7f9088' : '#dfe6e2', { at: [0, .42, 0], low: .8, y0: .1, y1: .8 }), cone(.034, .1, rust ? '#7f9088' : '#eef3ef', { at: [0, .8, 0], scale: [.82, 1, .22] }, 4), box(.018, .6, .018, rust ? '#5c7069' : '#b2bfbc', { at: [0, .4, 0] }), box(.2, .035, .04, brass, { at: [0, .09, 0] }), box(.032, .15, .032, grip), ball(.028, brass, { at: [0, -.09, 0] })]),
-    l: noUv([part(new THREE.SphereGeometry(.26, 18, 6, 0, TAU, 0, .95), rust ? '#5c7069' : dye, { rot: [Math.PI / 2, 0, 0], scale: [1, .5, 1.12], at: [0, 0, -.05], low: 1 }), part(new THREE.TorusGeometry(.212, .02, 6, 20), rust ? '#7f9086' : '#a9b2b0', { at: [0, 0, .025], scale: [1, 1.12, 1] }), ball(.05, rust ? '#7f9086' : brass, { at: [0, 0, .085] }), ...(rust ? [] : [box(.03, .4, .012, brass, { at: [0, 0, .072] }), box(.34, .03, .012, brass, { at: [0, 0, .068] })])]) }; }
-  if (kind === 'ranger') { const c = new THREE.CatmullRomCurve3([[0, -.52, .12], [0, -.42, .02], [0, -.2, -.1], [0, 0, -.07], [0, .2, -.1], [0, .42, .02], [0, .52, .12]].map(p => new Vector3(p[0], p[1], -p[2]))); return { l: noUv([part(new THREE.TubeGeometry(c, 20, .02, 6), '#8a5a30', { low: 1 }), tube(.028, .028, .14, grip, { at: [0, .07, .07] }), ...[-1, 1].map(s => ball(.026, brass, { at: [0, s * .52, -.12] }))]), string: true }; }
-  if (kind === 'mage' || kind === 'elder') { const c = kind === 'mage' ? '#ffb45e' : '#9fe8cf', orb = glowSprite(c, .62, .8); orb.position.set(0, .86, 0); g.orb = orb; return { r: noUv([tube(.022, .026, 1.41, '#7a583a', { at: [0, .78, 0] }), ...[0, 1, 2].map(i => part(new THREE.TorusGeometry(.1, .014, 5, 10, 2.4), '#7a583a', { at: [0, .82, 0], rot: [0, i * 2.09, -.4], low: 1 })), part(new THREE.IcosahedronGeometry(.062, 1), c, { at: [0, .86, 0], low: 1 })]), orb }; }
+export function weapon(kind, dye, g, tier = 2, armor = 2) {
+  const grip = '#5a3a26', brass = TRIM[tier], len = [.54, .6, .66, .74, .82][tier], wide = [.045, .05, .055, .066, .08][tier], blade = ['#a39c90', '#c3cac7', '#dfe6e2', '#a9d2f5', '#ffe3a0'][tier], edge = ['#7d766b', '#99a19f', '#b2bfbc', '#5b93c8', '#e08a35'][tier], rimC = armor > 3 ? METAL[4] : ['#7a5a3c', '#7b8182', '#a9b2b0', '#dfe8ee'][armor], boss = armor > 2 ? GLOW[armor] : TRIM[Math.max(1, armor)], big = [.88, .94, 1, 1.1, 1.18][armor];
+  if (kind === 'warrior' || kind === 'bones') { const rust = kind === 'bones'; return { r: noUv([part(new THREE.BoxGeometry(wide, len, .014), rust ? '#7f9088' : blade, { at: [0, .09 + len / 2, 0], low: .8, y0: .1, y1: .8 }), cone(wide * .62, .1, rust ? '#7f9088' : blade, { at: [0, .14 + len, 0], scale: [.82, 1, .22] }, 4), box(wide * .33, len * .9, .018, rust ? '#5c7069' : edge, { at: [0, .08 + len * .45, 0] }), box([.14, .17, .2, .24, .28][tier], .035, .04, brass, { at: [0, .09, 0] }), ...(tier > 2 && !rust ? [-1, 1].map(s => cone(.022, .09, brass, { at: [s * (tier > 3 ? .14 : .12), .125, 0] }, 6)) : []), ...(tier > 2 && !rust ? [ball(.026, GLOW[tier], { at: [0, .09, .02], low: 1 })] : []), box(.032, .15, .032, grip), ball(.028, brass, { at: [0, -.09, 0] })]),
+    l: noUv([part(new THREE.SphereGeometry(.26 * big, 18, 6, 0, TAU, 0, .95), rust ? '#5c7069' : dye, { rot: [Math.PI / 2, 0, 0], scale: [1, .5, 1.12], at: [0, 0, -.05], low: 1 }), part(new THREE.TorusGeometry(.212 * big, .02, 6, 20), rust ? '#7f9086' : rimC, { at: [0, 0, .025], scale: [1, 1.12, 1] }), ball(.05, rust ? '#7f9086' : boss, { at: [0, 0, .085 + (big - 1) * .1] }), ...(rust || armor < 2 ? [] : [box(.03, .4, .012, rimC, { at: [0, 0, .072 + (big - 1) * .1] }), box(.34, .03, .012, rimC, { at: [0, 0, .068 + (big - 1) * .1] }), ...(armor > 2 ? [0, 1, 2, 3].map(i => cone(.03, .1, rimC, { at: [Math.cos(i * 1.571 + .785) * .235 * big, Math.sin(i * 1.571 + .785) * .26 * big, .02], rot: [0, 0, i * 1.571 - .785] }, 5)) : [])])]) }; }
+  if (kind === 'ranger') { const c = new THREE.CatmullRomCurve3([[0, -.52, .12], [0, -.42, .02], [0, -.2, -.1], [0, 0, -.07], [0, .2, -.1], [0, .42, .02], [0, .52, .12]].map(p => new Vector3(p[0], p[1], -p[2]))); return { l: noUv([part(new THREE.TubeGeometry(c, 20, [.016, .018, .02, .024, .028][tier], 6), ['#7a5a3a', '#8a5a30', '#6b3f22', '#3f6c8c', '#7c2a1e'][tier], { low: 1 }), ...(tier > 2 ? [-1, 1].flatMap(s => [cone(.03, .14, METAL[tier], { at: [0, s * .3, .1], rot: [1.2 * s, 0, s > 0 ? 0 : 3.14] }, 5), ball(.028, GLOW[tier], { at: [0, s * .12, .1], low: 1 })]) : []), tube(.028, .028, .14, grip, { at: [0, .07, .07] }), ...[-1, 1].map(s => ball(.026, brass, { at: [0, s * .52, -.12] }))]), string: true }; }
+  if (kind === 'mage' || kind === 'elder') { const c = kind === 'mage' ? ['#c9b48a', '#ffb45e', '#8fe07a', '#5cb8ff', '#ff7a3a'][tier] : '#9fe8cf', orb = glowSprite(c, .62, .8); orb.position.set(0, .86, 0); g.orb = orb; return { r: noUv([tube(.022, .026, 1.41, tier > 2 ? darker(METAL[tier], .35) : '#7a583a', { at: [0, .78, 0] }), ...(kind === 'mage' && tier > 1 ? [part(new THREE.TorusGeometry(.032, .012, 5, 12), brass, { at: [0, .7, 0], rot: [1.57, 0, 0] }), part(new THREE.TorusGeometry(.032, .012, 5, 12), brass, { at: [0, .1, 0], rot: [1.57, 0, 0] })] : []), ...[0, 1, 2].map(i => part(new THREE.TorusGeometry(kind === 'mage' && tier > 2 ? .13 : .1, .014, 5, 10, 2.4), tier > 2 ? METAL[tier] : '#7a583a', { at: [0, .82, 0], rot: [0, i * 2.09, -.4], low: 1 })), part(new THREE.IcosahedronGeometry(kind === 'mage' ? [.045, .055, .062, .076, .09][tier] : .062, 1), c, { at: [0, .86, 0], low: 1 })]), orb }; }
   return {};
 }
 
@@ -119,22 +146,25 @@ function cloak(col, b) {
   } };
 }
 
-export function person(kind, { form, look = {}, armed = true, hurt = false } = {}) {
+export function person(kind, { form, look = {}, armed = true, hurt = false, gear } = {}) {
+  const [wt, at, ct] = ['warrior', 'ranger', 'mage'].includes(kind) ? gear || [0, 0, 0] : [2, 2, 0];
   const f = cleanForm(form), dye = DYES[f.dye] && CLASS_DYE[kind] && ['warrior', 'ranger', 'mage'].includes(kind) ? DYES[f.dye] : CLASS_DYE[kind], cloakCol = COSMETICS[look.cloak]?.color || darker(dye, .12);
   if (kind === 'elder') Object.assign(f, { hair: 3, tint: 7, skin: 2, beard: 0 }); if (kind === 'trader') Object.assign(f, { hair: 1, tint: 1, beard: 2, build: 2, skin: 2 }); if (kind === 'linn') Object.assign(f, { hair: 6, tint: 1, build: 0, skin: 1, beard: 0 });
-  const root = new Group(), body = new Group(), mat = skinMat(), geos = [], b = [.88, 1, 1.16][f.build], J = {}, o = outfit(kind, dye, f, cloakCol), tint = TINT[f.tint];
+  const root = new Group(), body = new Group(), mat = skinMat(), geos = [], b = [.88, 1, 1.16][f.build], J = {}, o = outfit(kind, dye, f, cloakCol, at), tint = TINT[f.tint];
   const joint = (n, parent, x, y, z, list) => { const g = J[n] = new Group(); g.position.set(x, y, z); parent.add(g); if (list?.length) { const geo = noUv(list.map(q => q.clone())), m = new Mesh(geo, mat); m.castShadow = m.receiveShadow = true; geos.push(geo); g.add(m); } return g; };
   root.add(body); const hips = joint('hips', body, 0, .74, 0, o.hips), torso = joint('torso', hips, 0, .02, 0, o.torso);
   const covered = f.hat && ['warrior', 'ranger', 'mage'].includes(kind), h = kind === 'bones' ? [] : [...face(f, tint, kind), ...beard(f, tint), ...(covered ? (['ranger'].includes(kind) || !f.hair ? [] : hair({ hair: 7 + (f.hair === 3 || f.hair === 6) }, tint)()) : f.hair ? hair(f, tint)() : [])];
   const head = joint('head', torso, 0, .65, .015, [...h, ...o.head]); head.scale.setScalar(1.12);
   for (const [s, n] of [[1, 'L'], [-1, 'R']]) { const u = joint('arm' + n, torso, s * .215 * b, .4, 0, o.upper); joint('fore' + n, u, 0, -.25, 0, o.fore); const t = joint('leg' + n, body, s * .088 * b, .74, 0, o.thigh); joint('shin' + n, t, 0, -.36, 0, o.shin); }
-  const extra = {}, w = armed ? weapon(kind, dye, extra) : {};
+  const extra = {}, w = armed ? weapon(kind, dye, extra, wt, at) : {};
   const hold = (geo, j, set) => { if (!geo) return null; const m = new Mesh(geo, mat); m.castShadow = true; geos.push(geo); const g = new Group(); g.add(m); set(g); J[j].add(g); return g; };
   const right = hold(w.r, 'foreR', g => { g.position.set(0, -.25, .02); g.rotation.x = 1.35; if (w.orb) { g.add(w.orb); } }), left = hold(w.l, 'foreL', g => { g.position.set(kind === 'ranger' ? 0 : .06, -.2, .03); });
   let string; if (w.string) { string = new Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(18), 3)), new THREE.MeshBasicMaterial({ color: '#efe6d0', side: THREE.DoubleSide })); left.add(string); }
   const cape = kind === 'bones' || kind === 'trader' || kind === 'linn' ? null : cloak(cloakCol, b); if (cape) { cape.mesh.material = mat; cape.mesh.castShadow = true; geos.push(cape.mesh.geometry); torso.add(cape.mesh); }
   if (kind === 'bones') for (const s of [-1, 1]) { const e = glowSprite('#6ff0d0', .12); e.position.set(s * .055, .02, .15); head.add(e); }
   if (hurt) { const g = noUv([part(new THREE.TorusGeometry(.15, .02, 5, 14), '#efe6d0', { at: [.05, .28, .06], rot: [.2, .3, .6], scale: [1, 1.3, 1] })]); const m = new Mesh(g, mat); torso.add(m); geos.push(g); }
+  if (ct) { const p = new Mesh(noUv([part(new THREE.IcosahedronGeometry(.026 + ct * .004, 0), GLOW[ct], { low: 1 })]), mat), z = kind === 'warrior' && at > 1 ? .185 : .165; p.position.set(0, .4, z * b); torso.add(p); geos.push(p.geometry); if (ct > 1) { const e = glowSprite(GLOW[ct], .16 + ct * .05, .55); e.position.set(0, .4, z * b + .03); torso.add(e); } }
+  if (wt > 2 && right && !w.orb) { const e = glowSprite(GLOW[wt], .5, .3); e.position.set(0, .5, 0); e.scale.set(.28, 1.1, 1); right.add(e); }
   const robe = kind === 'mage' || kind === 'elder';
   let phase = 0, run = 0, fall = 0, atk = 0, last = 0, flash = 0; const R = (j, x, y = 0, z = 0) => J[j].rotation.set(x, y, z);
   root.scale.setScalar([.98, 1, 1.03][f.build]);
