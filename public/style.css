@@ -158,3 +158,4 @@ body:has(#stage) #map{filter:sepia(.45) saturate(.8) brightness(.92)}
 @media(max-width:860px){body[data-spread=''] #notes{top:33%}}
 [data-spread] #title.making #maker{margin-bottom:0}
 #panel[data-shown=looks] .portrait{position:sticky;top:58px;z-index:1;height:200px}@media(max-width:860px){#panel[data-shown=hero] .portrait{height:220px}}
+.look[hidden]{display:none}

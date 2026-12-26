@@ -1,6 +1,7 @@
 import { MODE } from './config.js';
 import { makeWorld, step, zoneAt, ZONES, NPCS, SITES, N, LAIR } from './shared/world.js';
 import { CLASSES, MOBS, COSMETICS, RARITY, gearOf, ATTR, ATTR_MAX, FORM, cleanForm, spent, respecCost, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
+import { loadDetail } from './detail.js';
 import { CHAPTERS, REMARKS, stepOf, textOf } from './shared/story.js';
 import { drawGround, drawProp, drawHero, drawMob, drawBridge, drop, glow, mapImage } from './art.js';
 import { createStage, createPortrait } from './stage.js';
@@ -494,14 +495,16 @@ const go = (l, f, cls = '') => { const b = make('button', { type: 'button', text
 let draft = null;
 const HATS = { warrior: 'Helm', ranger: 'Hood', mage: 'Hat' };
 function looks(f, cls, changed) {
-  const chips = { build: ['Slim', 'Medium', 'Broad'], hair: ['None', 'Short', 'Swept', 'Long', 'Bun', 'Curls', 'Braid'], beard: ['None', 'Short', 'Full', 'Braided'], hat: ['Off', 'On'] }, colours = { skin: SKIN, tint: TINT, dye: DYES };
-  return [['build', 'Build'], ['skin', 'Skin'], ['hair', 'Hair'], ['tint', 'Hair colour'], ['beard', 'Beard'], ['dye', 'Clothes'], ['hat', HATS[cls]]].map(([k, name]) => {
+  const chips = { build: ['Slim', 'Medium', 'Broad'], hair: ['None', 'Short', 'Swept', 'Long', 'Bun', 'Curls', 'Braid'], beard: ['None', 'Short', 'Full', 'Braided'], hat: ['Off', 'On'], real: ['Detailed', 'Custom'] }, colours = { skin: SKIN, tint: TINT, dye: DYES };
+  const rows = [...(cls === 'warrior' && portrait ? [['real', 'Style']] : []), ['build', 'Build'], ['skin', 'Skin'], ['hair', 'Hair'], ['tint', 'Hair colour'], ['beard', 'Beard'], ['dye', 'Clothes'], ['hat', HATS[cls]]].map(([k, name]) => {
     const list = make('div', { className: colours[k] ? 'swatches' : 'chips' }); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', name);
-    const mark = () => [...list.children].forEach((b, i) => b.setAttribute('aria-checked', f[k] === i));
+    const mark = () => [...list.children].forEach((b, i) => b.setAttribute('aria-checked', f[k] === (k === 'real' ? 1 - i : i)));
     (colours[k] || chips[k]).forEach((v, i) => { const b = make('button', { type: 'button' }); b.setAttribute('role', 'radio'); if (colours[k]) { b.style.setProperty('--c', v || { warrior: '#8f3a2c', ranger: '#5d7038', mage: '#33567f' }[cls]); b.setAttribute('aria-label', `${name} ${i + 1}`); } else b.textContent = v;
-      b.onclick = () => { f[k] = i; if ((k === 'hair' || k === 'tint') && f.hat) { f.hat = 0; list.closest('.looks,#body')?.querySelectorAll('[data-k=hat] button').forEach((x, j) => x.setAttribute('aria-checked', !j)); } mark(); changed(); }; list.append(b); });
+      b.onclick = () => { f[k] = k === 'real' ? 1 - i : i; if (k === 'real') fit(); if ((k === 'hair' || k === 'tint') && f.hat) { f.hat = 0; list.closest('.looks,#body')?.querySelectorAll('[data-k=hat] button').forEach((x, j) => x.setAttribute('aria-checked', !j)); } mark(); changed(); }; list.append(b); });
     mark(); const r = make('div', { className: 'look' }, make('b', { textContent: name }), list); r.dataset.k = k; return r;
   });
+  // The detailed warrior has a sculpted face and body, so only some choices apply.
+  const fit = () => rows.forEach(r => { r.hidden = cls === 'warrior' && !!portrait && !!f.real && ['build', 'hair', 'tint', 'beard'].includes(r.dataset.k); }); fit(); return rows;
 }
 let shown = null, drawn = '';
 function open(k) { if (!me) return; if (k !== 'looks') draft = null; shown = k; drawn = ''; keys.clear(); walkTo = null; if (!$('#panel').open) showPanel(); render(); }
@@ -520,7 +523,7 @@ $('#shut').onclick = () => $('#panel').close();
 $('#panel').onclick = e => { if (!docked && e.target === $('#panel')) $('#panel').close(); };
 
 // ---- title screen ----
-let cls = 'warrior', form = cleanForm({});
+let cls = 'warrior', form = cleanForm({ real: 1 }); // new warriors start with the detailed model
 const portrait = createPortrait();
 const cards = Object.entries(CLASSES).map(([id, c]) => {
   const cv = make('canvas', { width: 168, height: 168 }), x = cv.getContext('2d'); if (portrait) portrait.card(id, form, x, 168); else { x.scale(76, 76); drawHero(x, { cls: id, x: 1.08, y: 2, face: 1 }, 0); }
@@ -534,10 +537,11 @@ function maker(on) {
   $('#makename').textContent = $('#name').value.trim(); const show = () => portrait?.set(cls, form);
   const fill = () => { $('#looks').replaceChildren(...looks(form, cls, show)); show(); }; fill();
   if (portrait) { $('#mirror').append(portrait.canvas); portrait.start(); portrait.act(); }
-  $('#dice').onclick = () => { for (const [k, [n]] of Object.entries(FORM)) form[k] = Math.floor(Math.random() * n); fill(); portrait?.act(); }; $('#title').scrollTop = 0; $('#play').focus({ preventScroll: true });
+  $('#dice').onclick = () => { for (const [k, [n]] of Object.entries(FORM)) if (k !== 'real') form[k] = Math.floor(Math.random() * n); fill(); portrait?.act(); }; $('#title').scrollTop = 0; $('#play').focus({ preventScroll: true });
 }
 $('#back').onclick = () => maker(false);
 $('#classes').append(...cards); pick();
+if (portrait) loadDetail().then(ok => { if (!ok || playing || !$('#maker').hidden) return; const x = cards[0].querySelector('canvas').getContext('2d'); x.clearRect(0, 0, 168, 168); portrait.card('warrior', form, x, 168); });
 const saved = () => { const v = store.get(KEY); if (!v) return null; if (!solo) return { token: v }; try { return { profile: JSON.parse(v) }; } catch { return null; } };
 function showResume() { const s = saved(), b = $('#resume'); b.hidden = !s; b.disabled = false; if (s) b.textContent = s.profile ? `Continue as ${s.profile.name}, level ${s.profile.lvl}` : 'Continue with your saved hero'; b.className = s ? 'go' : 'quiet'; $('#next').className = s ? '' : 'go'; }
 const start = join => { $('#joinmsg').textContent = $('#makemsg').textContent = ''; $('#play').disabled = $('#resume').disabled = true; connect(join).catch(() => { $('#joinmsg').textContent = 'Could not start the game. Reload to try again.'; $('#play').disabled = false; }); };

@@ -9,7 +9,7 @@ import { Game, newProfile } from './public/shared/game.js';
 import { CLASSES } from './public/shared/rules.js';
 
 const ROOT = fileURLToPath(new URL('./public/', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary' };
 const sha = s => createHash('sha256').update(s).digest('hex');
 
 export async function startServer({ port = 8080, db = 'data/game.db', testEmbers = 0, perIp = 8, maxPlayers = 200 } = {}) {

@@ -65,3 +65,9 @@ Buying embers is **not connected yet**. `credit(playerId, embers, paymentId)` in
 - Hosting: HTTPS, one always-on server with a persistent disk, database backups. Behind a proxy, set the per-network connection limit from the proxy's client address
 - Legal: terms, privacy policy, refund policy, age rules
 - Load test: capacity has not been measured. The 200-player cap in `server.js` is a guess
+
+## Gear you can see
+
+Every hero shows what they wear. `gearOf` in `public/shared/rules.js` turns the weapon, armour and charm into tiers 0 to 4 (none, Common, Fine, Rare, Legendary), the server sends them to every player, and `public/actors.js` builds the matching pieces.
+
+New warriors use a detailed model (`public/detail.js` and `public/model/`, about 2.7 MB, loaded in the background). Its armour is recoloured by tier in the shader, and the sword, shield, helm and shoulder blades are attached to its bones. Players can switch to the custom warrior under Style. If the model cannot load, the custom one is used. At most four other detailed heroes are drawn at once, and none at the lowest quality levels.

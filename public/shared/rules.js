@@ -26,7 +26,7 @@ export const unspent = p => POINTS * (p.lvl - 1) - spent(p);
 export const respecCost = p => p.lvl * 10;
 
 // How a hero looks: [number of choices, default]. Purely visual.
-export const FORM = { build: [3, 1], skin: [8, 2], hair: [7, 1], tint: [8, 1], beard: [4, 0], dye: [8, 0], hat: [2, 1] };
+export const FORM = { build: [3, 1], skin: [8, 2], hair: [7, 1], tint: [8, 1], beard: [4, 0], dye: [8, 0], hat: [2, 1], real: [2, 0] };
 export const cleanForm = f => Object.fromEntries(Object.entries(FORM).map(([k, [n, d]]) => [k, Number.isInteger(f?.[k]) && f[k] >= 0 && f[k] < n ? f[k] : d]));
 
 export const MOBS = {

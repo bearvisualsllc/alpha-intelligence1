@@ -19,14 +19,15 @@ function skinMat(extra = {}) {
   m.onBeforeCompile = s => { s.uniforms.uRim = rim; s.uniforms.uRimK = rimK; s.fragmentShader = 'uniform vec3 uRim; uniform float uRimK;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'float rimF = pow(1. - clamp(abs(dot(normalize(vViewPosition), normal)), 0., 1.), 3.); outgoingLight += diffuseColor.rgb * uRim * rimF * uRimK * (.4 + max(0., normal.y));\n#include <opaque_fragment>'); };
   m.customProgramCacheKey = () => 'actor'; return m;
 }
-let dot; const glowSprite = (c, s, o = .9) => { dot ||= new THREE.CanvasTexture(dotTexture()); const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: o })); p.scale.setScalar(s); return p; };
+let dot; export const glowSprite = (c, s, o = .9) => { dot ||= new THREE.CanvasTexture(dotTexture()); const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: o })); p.scale.setScalar(s); return p; };
 
-const ball = (r, col, o = {}) => part(new THREE.SphereGeometry(r, 14, 10), col, { low: .78, y0: (o.at?.[1] || 0) - r, y1: (o.at?.[1] || 0) + r, ...o });
+export { part };
+export const ball = (r, col, o = {}) => part(new THREE.SphereGeometry(r, 14, 10), col, { low: .78, y0: (o.at?.[1] || 0) - r, y1: (o.at?.[1] || 0) + r, ...o });
 const tube = (r0, r1, len, col, o = {}) => part(new THREE.CylinderGeometry(r0, r1, len, 10).translate(0, -len / 2, 0), col, { low: .75, y0: -len, y1: 0, ...o });
 const box = (w, h, d, col, o = {}) => part(new THREE.BoxGeometry(w, h, d), col, { low: .8, y0: (o.at?.[1] || 0) - h / 2, y1: (o.at?.[1] || 0) + h / 2, ...o });
 const spun = (pts, col, o = {}) => part(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 16), col, { low: .68, y0: Math.min(...pts.map(p => p[1])), y1: Math.max(...pts.map(p => p[1])), ...o });
-const cone = (r, h, col, o = {}, n = 8) => part(new THREE.ConeGeometry(r, h, n), col, { low: 1, ...o });
-const noUv = l => { for (const g of l) g.deleteAttribute('uv'); return merge(l); };
+export const cone = (r, h, col, o = {}, n = 8) => part(new THREE.ConeGeometry(r, h, n), col, { low: 1, ...o });
+export const noUv = l => { for (const g of l) g.deleteAttribute('uv'); return merge(l); };
 const lighter = (c, k) => '#' + new THREE.Color(c).lerp(new THREE.Color('#fff4dc'), k).getHexString(), darker = (c, k) => '#' + new THREE.Color(c).multiplyScalar(1 - k).getHexString();
 
 function hair(f, tint) {
@@ -53,6 +54,10 @@ function beard(f, tint) {
 // What each kind of person wears, listed by the joint it hangs from.
 // Gear tiers: 0 nothing worn, 1 Common, 2 Fine, 3 Rare, 4 Legendary. Townsfolk use the plain look.
 export const METAL = ['#6d655b', '#7b8182', '#98a3a6', '#587ea6', '#cf9f3f'], TRIM = ['#5d4634', '#75624a', '#c49a45', '#dfe8ee', '#8e2f22'], GLOW = [null, '#cfd8c8', '#a8e86a', '#58b4ff', '#ffb03a'];
+export function helm(tier, c) {
+  const steel = METAL[tier], brass = TRIM[tier];
+  return [part(new THREE.SphereGeometry(.186, 16, 9, 0, TAU, 0, 1.5), steel, { at: [0, .03, -.005], low: .7, y0: 0, y1: .22 }), part(new THREE.TorusGeometry(.183, .018, 6, 18), brass, { at: [0, .045, -.005], rot: [1.57, 0, 0] }), box(.035, .14, .025, steel, { at: [0, .0, .178] }), ...[-1, 1].map(s => box(.03, .15, .12, steel, { at: [s * .165, -.04, .01], rot: [0, 0, s * .1] })), ...[0, 1, 2, 3, 4].map(i => part(new THREE.CapsuleGeometry(.03, .1, 3, 6), c, { at: [0, .235 - i * i * .009, .06 - i * .055], rot: [-.5 - i * .22, 0, 0], low: 1 }))];
+}
 function outfit(kind, dye, f, cloakCol, tier = 2) {
   const c = dye, d = darker(dye, .35), l = lighter(dye, .25), leather = '#6e4a30', dark = '#3f2d22', steel = METAL[tier], brass = TRIM[tier], cream = '#d9c9a5', b = [.88, 1, 1.16][f.build];
   const o = { torso: [], hips: [], head: [], upper: [], fore: [], thigh: [], shin: [] }, chest = (col, s = 1) => part(spun([[.1, 0], [.15, .02], [.142, .14], [.178, .32], [.165, .42], [.07, .5]], col), col, { scale: [b * s * 1.08, 1, b * s * .74], y0: 0, y1: .5, low: .62 });
@@ -79,7 +84,7 @@ function outfit(kind, dye, f, cloakCol, tier = 2) {
       o.fore.push(box(.03, .2, .05, brass, { at: [0, -.1, -.05] })); o.shin.push(spike(0, .05, .085, .1, 0));
     }
     if (tier > 3) { o.upper.push(spike(0, .15, 0, .17, 0), spike(0, .12, .07, .12, 0), spike(0, .12, -.07, .12, 0)); o.torso.push(ball(.036, GLOW[4], { at: [0, .37, .172 * b], low: 1 })); }
-    if (f.hat) o.head.push(part(new THREE.SphereGeometry(.186, 16, 9, 0, TAU, 0, 1.5), steel, { at: [0, .03, -.005], low: .7, y0: 0, y1: .22 }), part(new THREE.TorusGeometry(.183, .018, 6, 18), brass, { at: [0, .045, -.005], rot: [1.57, 0, 0] }), box(.035, .14, .025, steel, { at: [0, .0, .178] }), ...[-1, 1].map(s => box(.03, .15, .12, steel, { at: [s * .165, -.04, .01], rot: [0, 0, s * .1] })), ...[0, 1, 2, 3, 4].map(i => part(new THREE.CapsuleGeometry(.03, .1, 3, 6), c, { at: [0, .235 - i * i * .009, .06 - i * .055], rot: [-.5 - i * .22, 0, 0], low: 1 })));
+    if (f.hat) o.head.push(...helm(tier, c));
   } else if (kind === 'ranger') {
     o.torso.push(chest(cream), chest(leather, 1.05), box(.035, .52, .02, dark, { at: [0, .26, .148 * b], rot: [0, 0, .55] }), ...belt(), part(new THREE.CylinderGeometry(.06, .05, .4, 8), leather, { at: [-.1, .3, -.17], rot: [.1, 0, -.35] }), ...[0, 1, 2, 3].map(i => box(.012, .14, .035, ['#e9dfc6', '#b5522f'][i % 2], { at: [-.185 + i * .018, .53 + (i % 2) * .02, -.19 + (i % 2) * .03], rot: [.1, 0, -.35] })));
     o.torso.push(part(new THREE.TorusGeometry(.12, .055, 7, 14), c, { at: [0, .43, -.01], rot: [1.45, 0, 0], scale: [b, 1, .95], low: .8 }));
@@ -132,7 +137,7 @@ export function weapon(kind, dye, g, tier = 2, armor = 2) {
   return {};
 }
 
-function cloak(col, b) {
+export function cloak(col, b) {
   const W = 7, R = 8, g = new THREE.PlaneGeometry(1, 1, W - 1, R - 1), c = new THREE.Color(), C = [], long = .84;
   for (let j = 0; j < R; j++) for (let i = 0; i < W; i++) { const fold = .82 + .2 * abs(sin(i * 1.7)), k = (1 - j / R * .4) * fold; c.set(j === R - 1 ? lighter(col, .3) : col).multiplyScalar(k); C.push(c.r, c.g, c.b); }
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); const m = new Mesh(g); let sway = 0, flare = 0;
@@ -164,7 +169,7 @@ export function person(kind, { form, look = {}, armed = true, hurt = false, gear
   if (kind === 'bones') for (const s of [-1, 1]) { const e = glowSprite('#6ff0d0', .12); e.position.set(s * .055, .02, .15); head.add(e); }
   if (hurt) { const g = noUv([part(new THREE.TorusGeometry(.15, .02, 5, 14), '#efe6d0', { at: [.05, .28, .06], rot: [.2, .3, .6], scale: [1, 1.3, 1] })]); const m = new Mesh(g, mat); torso.add(m); geos.push(g); }
   if (ct) { const p = new Mesh(noUv([part(new THREE.IcosahedronGeometry(.026 + ct * .004, 0), GLOW[ct], { low: 1 })]), mat), z = kind === 'warrior' && at > 1 ? .185 : .165; p.position.set(0, .4, z * b); torso.add(p); geos.push(p.geometry); if (ct > 1) { const e = glowSprite(GLOW[ct], .16 + ct * .05, .55); e.position.set(0, .4, z * b + .03); torso.add(e); } }
-  if (wt > 2 && right && !w.orb) { const e = glowSprite(GLOW[wt], .5, .3); e.position.set(0, .5, 0); e.scale.set(.28, 1.1, 1); right.add(e); }
+  if (wt > 2 && right && !w.orb) { for (let i = 0; i < 4; i++) { const e = glowSprite(GLOW[wt], .26, .22); e.position.set(0, .2 + i * .17, 0); right.add(e); } }
   const robe = kind === 'mage' || kind === 'elder';
   let phase = 0, run = 0, fall = 0, atk = 0, last = 0, flash = 0; const R = (j, x, y = 0, z = 0) => J[j].rotation.set(x, y, z);
   root.scale.setScalar([.98, 1, 1.03][f.build]);
