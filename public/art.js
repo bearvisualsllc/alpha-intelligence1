@@ -101,6 +101,12 @@ const PROPS = {
   rock: g => { shade(g, .12, .05, .55); poly(g, '#6d7a7c', -.5, .1, -.42, -.35, -.05, -.62, .35, -.42, .5, .08, 0, .2); poly(g, '#9aa8a6', -.42, -.35, -.05, -.62, .1, -.3, -.2, -.05, -.45, -.08); poly(g, '#7f9a5a', -.05, -.62, .35, -.42, .1, -.38); },
   pillar: (g, v) => { const h = [1.9, 1.2, .8][v]; shade(g, .2, .02, .5); g.fillStyle = '#8a9a92'; g.fillRect(-.28, -h, .56, h); g.fillStyle = '#c3cec1'; g.fillRect(-.28, -h, .18, h); g.fillStyle = '#6d7f7a'; g.fillRect(.12, -h, .16, h);
     g.fillStyle = '#aab8ac'; g.fillRect(-.4, -.18, .8, .22); if (!v) g.fillRect(-.4, -h - .1, .8, .22); el(g, -.12, -h * .4, .12, .22, '#5e8a4e'); },
+  marker: g => { shade(g, .1, .04, .5); g.fillStyle = '#8f9a92'; g.beginPath(); g.roundRect(-.3, -1.15, .6, 1.2, [.28, .28, .05, .05]); g.fill(); g.fillStyle = '#b9c2b6'; g.beginPath(); g.roundRect(-.3, -1.15, .22, 1.2, [.28, 0, 0, .05]); g.fill(); line(g, '#4e5b58', .05, 0, -.85, 0, -.35); line(g, '#4e5b58', .05, -.13, -.5, 0, -.35, .13, -.5); },
+  ditch: g => { el(g, 0, -.05, 1.5, .5, '#6b5a3c'); el(g, 0, .03, 1.25, .4, '#4f8f8c'); el(g, -.3, -.05, .6, .13, '#a9d8cf'); },
+  chalk: g => { el(g, 0, -.05, 1.25, .5, '#ded9c8'); el(g, -.15, -.1, .95, .34, '#f3efe2'); for (let i = 0; i < 6; i++) el(g, Math.cos(i * 2.4) * .8, Math.sin(i * 2.4) * .35, .09, .05, '#c4bda8'); },
+  pipe: g => { shade(g, .1, .06, 1); el(g, .2, .12, .9, .26, '#5a9a96'); g.fillStyle = '#5b4a3c'; g.beginPath(); g.roundRect(-1.05, -.62, 1.7, .62, .1); g.fill(); g.fillStyle = '#8a6f52'; g.fillRect(-1.02, -.56, 1.6, .17); for (const x of [-.95, -.2]) { g.fillStyle = '#43362c'; g.fillRect(x, -.68, .14, .74); } el(g, .65, -.31, .17, .32, '#2a211b'); line(g, '#a9d8cf', .05, .1, -.6, .2, -.36, .08, -.2, .18, 0); el(g, -.6, -.5, .3, .1, '#6f8f4a'); },
+  post: g => { shade(g, .1, .03, .35); line(g, '#5c4632', .34, 0, 0, .04, -1); el(g, .04, -1.02, .17, .09, '#a38560'); el(g, 0, -.05, .24, .12, '#3d3226'); },
+  ring: g => { el(g, 0, 0, .6, .28, '#77827f'); el(g, -.1, -.05, .4, .15, '#a3ada8'); g.strokeStyle = '#7a4a34'; g.lineWidth = .09; g.beginPath(); g.ellipse(0, -.22, .2, .24, 0, 0, TAU); g.stroke(); },
   dead: g => { shade(g, .15, .02, .45); line(g, '#2f2226', .18, 0, 0, .02, -.8, -.12, -1.5); line(g, '#2f2226', .1, .02, -.7, .45, -1.2, .4, -1.6); line(g, '#2f2226', .08, -.03, -1, -.5, -1.35); line(g, '#6b4a4c', .04, -.06, -.1, -.04, -.8); },
   vent: g => { el(g, 0, 0, .55, .3, '#2f2226'); el(g, 0, -.05, .4, .2, '#ff6a3a'); el(g, -.05, -.07, .22, .1, '#ffd27a'); },
   lamp: g => { shade(g, .1, 0, .25); const r = g.createRadialGradient(0, -1.35, 0, 0, -1.35, .7); r.addColorStop(0, '#ffe39a99'); r.addColorStop(1, '#ffe39a00'); g.fillStyle = r; g.fillRect(-.7, -2.05, 1.4, 1.4); line(g, '#33403f', .1, 0, 0, 0, -1.1); poly(g, '#ffe39a', -.13, -1.1, -.17, -1.5, .17, -1.5, .13, -1.1); poly(g, '#33403f', -.24, -1.5, 0, -1.7, .24, -1.5); },
@@ -117,15 +123,34 @@ const PROPS = {
     for (let i = 1; i < 4; i++) line(g, '#00000022', .05, -2.2 + i * .15, -1.4 - i * .45, 2.2 - i * .15, -1.4 - i * .45);
   },
 };
-const SIZE = { oak: [3, 3], pine: [2.4, 3.2], pillar: [1.6, 2.8], house: [5, 4.4], well: [2.2, 2.6], lamp: [1.6, 2.7], dead: [1.6, 2.4] };
+const SIZE = { marker: [1.4, 2], ditch: [3.4, 1.6], chalk: [3, 1.6], pipe: [2.6, 1.8], post: [1, 1.8], oak: [3, 3], pine: [2.4, 3.2], pillar: [1.6, 2.8], house: [5, 4.4], well: [2.2, 2.6], lamp: [1.6, 2.7], dead: [1.6, 2.4] };
 export function drawProp(g, p) {
   const v = p.v ?? Math.floor(hash(Math.floor(p.x), Math.floor(p.y), 60) * 3), [w, h] = SIZE[p.k] || [1.6, 1.5];
   const c = sprite(p.k + v, w, h, g => PROPS[p.k](g, v)), y = p.k === 'house' ? p.y : p.y + .25;
   g.drawImage(c, p.x - w / 2, y - h + .5, w, h);
 }
 
+// The bridge in Tuskwood. Every player sees their own ending: state is null, 'open', 'linn' or 'seed'.
+export function drawBridge(g, x, y, state, t) {
+  g.save(); g.translate(x, y);
+  const plank = (px, py, r) => { g.save(); g.translate(px, py); g.rotate(r); g.fillStyle = '#6a4e36'; g.fillRect(-.65, -.1, 1.3, .22); g.fillStyle = '#94714c'; g.fillRect(-.65, -.1, 1.3, .1); g.restore(); };
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) plank(s * (1.7 - i * .1), -.35 + i * .3, s * .08);
+  if (state === 'seed') { for (let i = 0; i < 5; i++) plank(-1.2 + i * .6, -.12, Math.PI / 2 + (i % 2 - .5) * .1); line(g, '#c9a873', .05, -1.8, -.8, 0, -.6, 1.8, -.8); }
+  else { plank(-.95, 0, .5); plank(1, .05, -.55); line(g, '#4a3626', .1, -1.7, -.9, -1, -.5); line(g, '#4a3626', .1, 1.7, -.9, 1.1, -.6); }
+  if (state === 'open') {
+    g.save(); g.translate(.1, .1); g.rotate(.45 + Math.sin(t * 2) * .03);
+    g.fillStyle = '#7a5638'; g.fillRect(-.7, -.5, 1.4, .55); g.fillStyle = '#a57a50'; g.fillRect(-.7, -.5, 1.4, .16);
+    for (const sx of [-.4, 0, .4]) el(g, sx, -.6, .22, .2, sx ? '#d9c7a0' : '#c7b185');
+    g.strokeStyle = '#4a3626'; g.lineWidth = .1; g.beginPath(); g.arc(-.45, .15, .32, 0, TAU); g.stroke(); line(g, '#4a3626', .05, -.77, .15, -.13, .15); g.restore();
+    drawHero(g, { cls: 'linn', x: -.75, y: .55 + Math.sin(t * 2) * .04, face: -1 }, t);
+  }
+  g.restore();
+}
+export function glow(g, x, y, r, a) { const c = g.createRadialGradient(x, y, 0, x, y, r); c.addColorStop(0, `rgba(255,205,120,${a})`); c.addColorStop(1, 'rgba(255,205,120,0)'); g.fillStyle = c; g.fillRect(x - r, y - r, r * 2, r * 2); }
+export const drop = (g, x, y, s) => el(g, x, y, .13 * s, .07 * s, '#5fb3ad');
+
 // ---- characters ----
-const CLOAK = { warrior: '#b5413a', ranger: '#4f7d3a', mage: '#3d63a8', elder: '#6d4b86', trader: '#c08a35' };
+const CLOAK = { linn: '#5a7a78', warrior: '#b5413a', ranger: '#4f7d3a', mage: '#3d63a8', elder: '#6d4b86', trader: '#c08a35' };
 export function drawHero(g, o, t) {
   const cls = o.cls, col = COSMETICS[o.look?.cloak]?.color || CLOAK[cls];
   g.save(); g.translate(o.x, o.y);
@@ -149,13 +174,14 @@ export function drawHero(g, o, t) {
   const robe = cls === 'mage' || cls === 'elder';
   g.fillStyle = col; g.beginPath(); g.moveTo(-.16, -.85); g.quadraticCurveTo(-.48, -.5, -.42 - w * .05, robe ? -.02 : -.12); g.quadraticCurveTo(0, .06, .3, robe ? -.02 : -.14); g.quadraticCurveTo(.34, -.5, .16, -.85); g.fill();
   g.fillStyle = '#00000026'; g.beginPath(); g.moveTo(.02, -.85); g.quadraticCurveTo(.1, -.4, .02, 0); g.lineTo(.3, -.08); g.quadraticCurveTo(.34, -.5, .16, -.85); g.fill();
-  const body = { warrior: '#9fb0b6', ranger: '#8a6a45', mage: '#e8dfc8', elder: '#e8dfc8', trader: '#f3efdf' }[cls];
+  const body = { warrior: '#9fb0b6', ranger: '#8a6a45', mage: '#e8dfc8', elder: '#e8dfc8', trader: '#f3efdf', linn: '#d9c7a0' }[cls];
   g.fillStyle = body; g.beginPath(); g.roundRect(-.12, -.8, .34, .55, .1); g.fill(); g.fillStyle = '#4a3428'; g.fillRect(-.12, -.44, .34, .08);
   el(g, .04, -1.04, .25, .25, '#eec39a'); el(g, .12, -1.03, .028, .045, '#2b2320'); el(g, .22, -1.03, .022, .045, '#2b2320');
   if (cls === 'warrior') { g.fillStyle = '#9fb0b6'; g.beginPath(); g.arc(.02, -1.09, .29, Math.PI, 0); g.lineTo(.31, -1.02); g.lineTo(-.27, -.9); g.fill(); el(g, -.08, -1.25, .1, .06, '#dbe6e6'); poly(g, col, -.1, -1.36, -.4, -1.5, -.25, -1.2, 0, -1.33); }
   else if (cls === 'ranger') { g.fillStyle = col; g.beginPath(); g.moveTo(.3, -1.14); g.quadraticCurveTo(.1, -1.42, -.18, -1.3); g.quadraticCurveTo(-.42, -1.1, -.24, -.8); g.quadraticCurveTo(-.12, -1.1, .3, -1.14); g.fill(); }
   else if (cls === 'mage') { el(g, .02, -1.2, .46, .1, col); poly(g, col, -.24, -1.2, -.16, -1.55, -.36, -1.85, .06, -1.65, .28, -1.2); line(g, '#f2c230', .05, -.24, -1.24, .27, -1.24); }
   else if (cls === 'elder') { el(g, -.06, -1.16, .26, .18, '#eee9dc'); g.fillStyle = '#eee9dc'; g.beginPath(); g.arc(-.22, -1.0, .13, 0, TAU); g.fill(); el(g, .15, -1.03, .028, .045, '#2b2320'); }
+  else if (cls === 'linn') { el(g, -.06, -1.16, .28, .2, '#7a4a2a'); el(g, -.26, -.95, .1, .2, '#7a4a2a'); if (o.hurt) line(g, '#fff4e2', .1, -.05, -.75, .2, -.5, .12, -.8); }
   else { el(g, 0, -1.23, .27, .12, '#7a3b2c'); el(g, .16, -.92, .13, .07, '#6a4030'); }
   const hit = Math.max(0, (o.swing || 0)); // 1 -> 0 after an attack
   g.save(); g.translate(.3, -.55); el(g, 0, 0, .08, .08, '#eec39a');

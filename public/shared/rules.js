@@ -1,22 +1,24 @@
 // All balance numbers live here.
 export const SPEED = 4.4, MAX_LEVEL = 20, BAG = 20, POTION_PRICE = 12, SIGHT = 17;
 
+export const STEP = { tiles: 2.5, cd: 6 }, REACT_LEVEL = 4;
+
 export const CLASSES = {
   warrior: { name: 'Warrior', blurb: 'Tough and close-up', hp: 120, mp: 60, dmg: 12, range: 1.7, rate: .9,
-    skills: [{ name: 'Cleave', mp: 15, cd: 5 }, { name: 'Second wind', mp: 25, cd: 14 }] },
+    skills: [{ name: 'Cleave', mp: 15, cd: 5 }, { name: 'Second wind', mp: 25, cd: 14 }], react: { name: 'Brace', cd: 12 } },
   ranger: { name: 'Ranger', blurb: 'Fast bow from afar', hp: 92, mp: 70, dmg: 9.5, range: 6.5, rate: .75,
-    skills: [{ name: 'Volley', mp: 18, cd: 5 }, { name: 'Swiftfoot', mp: 15, cd: 10 }] },
+    skills: [{ name: 'Volley', mp: 18, cd: 5 }, { name: 'Swiftfoot', mp: 15, cd: 10 }], react: { name: 'Line shot', cd: 14 } },
   mage: { name: 'Mage', blurb: 'Fire, frost, thin robes', hp: 78, mp: 110, dmg: 14, range: 6, rate: 1.1,
-    skills: [{ name: 'Fireball', mp: 22, cd: 4 }, { name: 'Frost ring', mp: 28, cd: 10 }] },
+    skills: [{ name: 'Fireball', mp: 22, cd: 4 }, { name: 'Frost ring', mp: 28, cd: 10 }], react: { name: 'Glass ward', cd: 16 } },
 };
 
 export const MOBS = {
   slime:  { name: 'Mere slime', plural: 'mere slimes', lvl: 1, hp: 30, dmg: 4, speed: 1.7, range: 1.2, xp: 11, gold: 3, zone: 'meadow', count: 26, aggro: 0 },
-  boar:   { name: 'Tusk boar', plural: 'tusk boars', lvl: 3, hp: 62, dmg: 8, speed: 2.8, range: 1.3, xp: 22, gold: 6, zone: 'woods', count: 20, aggro: 3 },
+  boar:   { name: 'Tusk boar', plural: 'tusk boars', lvl: 3, hp: 62, dmg: 8, speed: 2.8, range: 1.3, xp: 22, gold: 6, zone: 'woods', count: 20, aggro: 3, heavy: { shape: 'lane', warn: 1.4, len: 4.5, mult: 1.8 } },
   wolf:   { name: 'Moor wolf', plural: 'moor wolves', lvl: 5, hp: 105, dmg: 12, speed: 3.7, range: 1.3, xp: 38, gold: 9, zone: 'moor', count: 20, aggro: 5 },
   bones:  { name: 'Drowned guard', plural: 'drowned guards', lvl: 8, hp: 185, dmg: 19, speed: 2.7, range: 1.5, xp: 68, gold: 15, zone: 'ruins', count: 20, aggro: 5 },
   imp:    { name: 'Cinder imp', plural: 'cinder imps', lvl: 11, hp: 250, dmg: 25, speed: 3.1, range: 4.5, xp: 105, gold: 22, zone: 'ash', count: 18, aggro: 6 },
-  dragon: { name: 'Vharox the Cinder', plural: 'dragon', lvl: 14, hp: 9000, dmg: 44, speed: 2.3, range: 3.4, xp: 1500, gold: 400, zone: 'lair', count: 1, aggro: 7, boss: true },
+  dragon: { name: 'Vharox the Cinder', plural: 'dragon', lvl: 14, hp: 9000, dmg: 44, speed: 2.3, range: 3.4, xp: 1500, gold: 400, zone: 'lair', count: 1, aggro: 7, boss: true, heavy: { shape: 'cone', warn: 1.8, len: 6, mult: 1.8 } },
 };
 
 export const QUESTS = [
@@ -33,8 +35,10 @@ export const questAt = i => {
   return { mob, n, xp: m.xp * n, gold: m.gold * n, title: 'Bounty: ' + m.name, text: 'The island never stays quiet. The usual rate, plus my thanks.' };
 };
 
-// Sold for embers (the paid currency). Looks only: nothing here may change a stat.
+// Looks only: nothing here may change a stat. Items with a price are sold for embers (the paid currency);
+// `earned` ones can only be given by the story.
 export const COSMETICS = {
+  ferry:   { slot: 'cloak', name: 'Plain ferry cloak', earned: 'Chapter 1 reward', color: '#8a4a34' },
   heather: { slot: 'cloak', name: 'Heatherweave cloak', price: 150, color: '#c25b9b' },
   frost:   { slot: 'cloak', name: 'Frostfall cloak', price: 150, color: '#8fd3e8' },
   sun:     { slot: 'cloak', name: 'Sunthread cloak', price: 400, color: '#f2c230' },
@@ -45,8 +49,10 @@ export const COSMETICS = {
 };
 
 export const RARITY = [
+  // w is the share of the 22 in 100 kills that drop gear: 13.64%, 5.72% and 2.64% of all kills.
+  // Legendaries never drop in the field. They wait for the endgame claims in the design book.
   { name: 'Common', mult: 1, w: 62 }, { name: 'Fine', mult: 1.25, w: 26 },
-  { name: 'Rare', mult: 1.6, w: 10 }, { name: 'Legendary', mult: 2.1, w: 2 },
+  { name: 'Rare', mult: 1.6, w: 12 }, { name: 'Legendary', mult: 2.1, w: 0 },
 ];
 export const GEAR = { weapon: { warrior: 'sword', ranger: 'bow', mage: 'staff' }, armor: 'coat', charm: 'charm' };
 export const PREFIX = { slime: 'Damp', boar: 'Bristle', wolf: 'Moorfang', bones: 'Drowned', imp: 'Cinder', dragon: 'Vharox' };

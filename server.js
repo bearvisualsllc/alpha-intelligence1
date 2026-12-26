@@ -9,7 +9,7 @@ import { Game, newProfile } from './public/shared/game.js';
 import { CLASSES } from './public/shared/rules.js';
 
 const ROOT = fileURLToPath(new URL('./public/', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg' };
 const sha = s => createHash('sha256').update(s).digest('hex');
 
 export async function startServer({ port = 8080, db = 'data/game.db', testEmbers = 0, perIp = 8, maxPlayers = 200 } = {}) {
@@ -17,7 +17,8 @@ export async function startServer({ port = 8080, db = 'data/game.db', testEmbers
   const sql = new DatabaseSync(db);
   sql.exec(`PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, name TEXT UNIQUE COLLATE NOCASE NOT NULL, data TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS ledger (ref TEXT PRIMARY KEY, player INTEGER NOT NULL, embers INTEGER NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
+    CREATE TABLE IF NOT EXISTS ledger (ref TEXT PRIMARY KEY, player INTEGER NOT NULL, embers INTEGER NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS journey (player INTEGER NOT NULL, step TEXT NOT NULL, choice TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
   const q = {
     byToken: sql.prepare('SELECT id, data FROM players WHERE token = ?'),
     byId: sql.prepare('SELECT id, data FROM players WHERE id = ?'),
@@ -25,8 +26,10 @@ export async function startServer({ port = 8080, db = 'data/game.db', testEmbers
     save: sql.prepare('UPDATE players SET data = ? WHERE id = ?'),
     pay: sql.prepare('INSERT OR IGNORE INTO ledger (ref, player, embers) VALUES (?, ?, ?)'),
   };
+  // One row per finished story step, by player number only. This is what the first playtest needs to count.
+  const journey = sql.prepare('INSERT INTO journey (player, step, choice) VALUES (?, ?, ?)');
   const save = ({ dbId, ...data }) => q.save.run(JSON.stringify(data), dbId);
-  const game = new Game({ save });
+  const game = new Game({ save, log: (prof, step, choice) => journey.run(prof.dbId, step, choice) });
   const online = new Map(); // dbId -> { ws, player }
 
   // Call this from a verified payment webhook. `ref` is the payment id, so a repeated webhook pays once.

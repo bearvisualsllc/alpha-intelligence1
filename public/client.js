@@ -1,7 +1,8 @@
 import { MODE } from './config.js';
-import { makeWorld, step, zoneAt, ZONES, NPCS, N, LAIR } from './shared/world.js';
-import { CLASSES, MOBS, COSMETICS, RARITY, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice } from './shared/rules.js';
-import { drawGround, drawProp, drawHero, drawMob, mapImage } from './art.js';
+import { makeWorld, step, zoneAt, ZONES, NPCS, SITES, N, LAIR } from './shared/world.js';
+import { CLASSES, MOBS, COSMETICS, RARITY, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
+import { CHAPTERS, REMARKS, stepOf, textOf } from './shared/story.js';
+import { drawGround, drawProp, drawHero, drawMob, drawBridge, drop, glow, mapImage } from './art.js';
 
 const $ = s => document.querySelector(s);
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -68,7 +69,12 @@ function event(m) {
     if (o) { floats.push({ x: o.x + (Math.random() - .5) * .5, y: o.y - (o.kind === 'dragon' ? 2.6 : 1.3), m: m.n + (m.crit ? '!' : ''), c: o.p ? '#ff8f80' : m.crit ? '#ffe05a' : '#fff', big: m.crit, at: now }); o.flash = now; }
   }
   if (m.e === 'die') fx.push({ k: 'puff', x: m.x, y: m.y, at: now, d: .6, r: m.kind === 'dragon' ? 3 : .8 });
-  if (m.e === 'fx') fx.push({ ...m, at: now, d: .55 });
+  if (m.e === 'fx') {
+    fx.push({ d: .55, ...m, at: now, to: o });
+    if (m.k === 'step') { if (o) { o.x = m.x; o.y = m.y; } if (m.id === me?.id) pos = { x: m.x, y: m.y }; }
+  }
+  if (m.e === 'warn') { fx.push({ ...m, shape: m.k, k: 'warn', at: now, by: o }); if (Math.hypot(m.x - pos?.x, m.y - pos?.y) < m.len + 1 && me.lvl < 6) note(coarse() ? 'Dotted line: press Step to dodge' : 'Dotted line: Shift to dodge'); }
+  if (m.e === 'story') storyEvent(m);
   if (m.e === 'xp' && pos) floats.push({ x: pos.x, y: pos.y - 1.8, m: `+${m.n} XP`, c: '#c4ec86', at: now });
   if (m.e === 'lvl') { if (o) fx.push({ k: 'level', x: o.x, y: o.y, to: o, at: now, d: 1.4 }); if (m.id === me?.id) note(`Level ${m.lvl}!`, 'r3'); }
   if (m.e === 'note') note(m.m, m.k);
@@ -86,7 +92,7 @@ addEventListener('keydown', e => {
   if (!playing || typing()) return;
   if (DIR[e.code]) { keys.add(e.code); walkTo = null; chase = false; e.preventDefault(); return; }
   if (e.repeat) return;
-  const f = { Space: attack, Digit1: () => useSkill(0), Digit2: () => useSkill(1), KeyQ: () => send({ t: 'potion' }), Tab: nextTarget, KeyB: () => open('bag'), KeyE: talk, Enter: toggleChat }[e.code];
+  const f = { Space: attack, Digit1: () => useSkill(0), Digit2: () => useSkill(1), KeyQ: () => send({ t: 'potion' }), Digit3: () => send({ t: 'react' }), ShiftLeft: () => send({ t: 'step' }), ShiftRight: () => send({ t: 'step' }), KeyJ: () => open('journal'), Tab: nextTarget, KeyB: () => open('bag'), KeyE: talk, Enter: toggleChat }[e.code];
   if (f) { e.preventDefault(); f(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -140,7 +146,7 @@ view.addEventListener('pointerdown', e => {
   const hit = mobs().map(m => [m, Math.hypot(m.x - w.x, m.y - (m.kind === 'dragon' ? 1.4 : .45) - w.y)]).filter(([m, d]) => d < (m.kind === 'dragon' ? 2 : .85)).sort((a, b) => a[1] - b[1])[0];
   if (hit) return target(hit[0]);
   const npc = NPCS.find(n => Math.hypot(n.x - w.x, n.y - .6 - w.y) < .9);
-  if (npc && far(npc) < 3.4) return open(npc.id);
+  if (npc && far(npc) < 3.4) { const s = spotNear(3.4); return s?.at === npc.id ? useSpot(s) : open(npc.id); }
   if (!stick && inStickZone(e)) stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, w };
   else if (!held) { chase = false; held = e; walkTo = w; }
   try { view.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
@@ -213,17 +219,42 @@ function frame(ms) {
   const foe = playing && me && ents.get(me.foe);
   if (foe) { g.strokeStyle = '#ff5a8c'; g.lineWidth = .08; const r = foe.kind === 'dragon' ? 2 : .6; g.beginPath(); g.ellipse(foe.x, foe.y, r, r * .42, 0, 0, 7); g.stroke(); }
   const list = [];
-  for (const p of world.props) if (p.x > x0 - 3 && p.x < x1 + 3 && p.y > y0 - 1 && p.y < y1 + 4) list.push([p.y + (p.k === 'house' ? 0 : .2), () => {
+  for (const p of world.props) if (p.x > x0 - 3 && p.x < x1 + 3 && p.y > y0 - 1 && p.y < y1 + 4) list.push([p.y + (p.k === 'house' ? 0 : FLAT.has(p.k) ? -9 : .2), () => {
     const hide = pos && playing && p.k !== 'rock' && pos.y < p.y && pos.y > p.y - (p.k === 'house' ? 3.6 : 2) && Math.abs(pos.x - p.x) < (p.k === 'house' ? 2.2 : .8);
     if (hide) g.globalAlpha = .5; drawProp(g, p); g.globalAlpha = 1; }]);
   for (const n of NPCS) list.push([n.y, () => drawHero(g, { cls: n.id, x: n.x, y: n.y, face: n.x < 60 ? 1 : -1 }, t)]);
   if (!playing) for (const d of [demo, demo2]) list.push([d.y, () => drawHero(g, d, t)]);
   for (const e of ents.values()) list.push([e.y, () => e.p ? drawHero(g, e, t) : drawMob(g, e, t)]);
+  if (playing && me) personal(list, t);
   list.sort((a, b) => a[0] - b[0]); for (const [, f] of list) f();
+  daylight(x0, y0, x1, y1);
   effects(t);
   if (playing && me && pos) { labels(t); minimap(); cooldowns(ms); }
 }
-const text = (m, x, y, c, s = .3) => { g.font = `800 ${s}px "Alegreya Sans","Trebuchet MS",sans-serif`; g.textAlign = 'center'; g.lineWidth = s * .28; g.lineJoin = 'round'; g.strokeStyle = '#0b2528'; g.strokeText(m, x, y); g.fillStyle = c; g.fillText(m, x, y); };
+const FLAT = new Set(['ditch', 'chalk', 'ring']);
+const bridge = f => f.rope || 'open';
+// Things only this player sees, because they come from this player's choices.
+function personal(list, t) {
+  const s = me.story, f = s.flags, at = stepOf(s)?.id, B = SITES.race;
+  list.push([B.y - 2.2, () => drawBridge(g, B.x - .1, B.y - 2.4, s.ch < 2 || (s.ch === 2 && s.step === 0 && far(B) > 14) ? null : bridge(f), t)]);
+  if (s.ch === 2 && s.step === 3) list.push([B.y - 2.1, () => { g.strokeStyle = '#d9b978'; g.lineWidth = .07; g.beginPath(); g.moveTo(SITES.ring.x, SITES.ring.y - .2); g.quadraticCurveTo(B.x + 1.5, B.y - 1.6, B.x - .7, B.y - 2.4); g.stroke(); }]);
+  if (linnHere()) list.push([LINN.y, () => drawHero(g, { cls: 'linn', hurt: f.rope === 'seed', ...LINN, face: far(LINN) < 8 && pos.x < LINN.x ? -1 : 1 }, t)]);
+  if (s.ch === 1 && s.step >= 2 && f.slime === 'trail') list.push([-1, () => { const A = SITES.chalk, P = SITES.pipe; for (let i = 0; i <= 14; i++) { const k = i / 14; drop(g, A.x + (P.x - .4 - A.x) * k + Math.sin(i * 1.7) * .25, A.y + (P.y - A.y) * k, 1 + (i % 3) * .3); } }]);
+  if (f.pipe === 'mark') list.push([SITES.pipe.y + .3, () => { g.strokeStyle = '#fbf6e6'; g.lineWidth = .08; g.beginPath(); g.ellipse(SITES.pipe.x + .15, SITES.pipe.y - .3, .4, .45, 0, 0, 7); g.stroke(); }]);
+  // Steam from the well and the ditch.
+  for (const [x, y, n] of [[60.5, 59.9, at === 'back' ? 9 : 4], [SITES.ditch.x, SITES.ditch.y, 5], [SITES.pipe.x + .5, SITES.pipe.y - .3, 4]]) if (far({ x, y }) < 16) list.push([y + .6, () => { for (let i = 0; i < n; i++) { const k = (t * .25 + i / n) % 1; g.fillStyle = `rgba(240,246,240,${.4 * (1 - k)})`; g.beginPath(); g.arc(x + Math.sin(i * 2.1 + t * .6) * .35, y - k * 1.6, .16 + k * .3, 0, 7); g.fill(); } }]);
+}
+// A 60-minute island day: 25 of daylight, 10 of dusk, 20 of night, 5 of dawn. Everyone shares the same clock.
+function darkness() { const m = Date.now() / 60000 % 60; return m < 25 ? 0 : m < 35 ? (m - 25) / 10 : m < 55 ? 1 : (60 - m) / 5; }
+function daylight(x0, y0, x1, y1) {
+  const n = darkness(); if (!n) return;
+  g.fillStyle = `rgba(${Math.round(120 - 105 * n)},${Math.round(60 - 28 * n)},${Math.round(40 + 22 * n)},${(.16 + .3 * n) * Math.min(1, n * 5)})`; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  g.globalCompositeOperation = 'lighter';
+  for (const p of world.props) if (p.x > x0 - 3 && p.x < x1 + 3 && p.y > y0 - 3 && p.y < y1 + 4) { if (p.k === 'lamp') glow(g, p.x, p.y - 1.1, 3.2, .38 * n); if (p.k === 'house') glow(g, p.x, p.y - .7, 2.6, .22 * n); if (p.k === 'vent') glow(g, p.x, p.y, 1.6, .3 * n); }
+  if (pos && playing) glow(g, pos.x, pos.y - .5, 3, .16 * n);
+  g.globalCompositeOperation = 'source-over';
+}
+const text = (m, x, y, c, s = .3) => { g.font = `800 ${s}px "Nunito Sans","Trebuchet MS",sans-serif`; g.textAlign = 'center'; g.lineWidth = s * .28; g.lineJoin = 'round'; g.strokeStyle = '#0b2528'; g.strokeText(m, x, y); g.fillStyle = c; g.fillText(m, x, y); };
 function effects(t) {
   const ring = (x, y, r, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.ellipse(x, y, r, r * .6, 0, 0, 7); g.stroke(); };
   const ball = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
@@ -231,7 +262,20 @@ function effects(t) {
     const f = fx[i], k = (t - f.at) / f.d; if (k >= 1) { fx.splice(i, 1); continue; } if (k < 0) continue;
     const o = 1 - k; g.globalAlpha = o;
     if (f.k === 'shot') { g.globalAlpha = 1; const X = f.x + (f.to.x - f.x) * k, Y = f.y + (f.to.y - .5 - f.y) * k; ball(X, Y, .12, f.c); ball(X - (f.to.x - f.x) * .06, Y - (f.to.y - f.y) * .06, .07, f.c); }
-    if (f.k === 'fireball' || f.k === 'breath') { ball(f.x, f.y - .2, 2 * Math.sqrt(k), '#ff6a3a88'); ball(f.x, f.y - .2, 1.3 * Math.sqrt(k), '#ffd27aaa'); ring(f.x, f.y, 2.2 * k, '#fff1c0', .1); }
+    if (f.k === 'warn') { // dotted edge: a dodge. It fills up as the hit gets close.
+      if (f.by && !ents.has(f.by.id)) { g.globalAlpha = 1; fx.splice(i, 1); continue; }
+      g.globalAlpha = 1; g.save(); g.translate(f.x, f.y); g.rotate(f.a);
+      const shape = l => { g.beginPath(); if (f.shape === 'lane') g.rect(0, -.7, l, 1.4); else { g.moveTo(0, 0); g.arc(0, 0, l, -.6, .6); g.closePath(); } };
+      g.fillStyle = '#ff5a3c33'; shape(f.len); g.fill(); g.fillStyle = '#ff5a3c55'; shape(f.len * k); g.fill();
+      g.strokeStyle = '#fff1c0'; g.lineWidth = .09; g.setLineDash([.12, .22]); shape(f.len); g.stroke(); g.restore();
+    }
+    if (f.k === 'breath') { g.save(); g.translate(f.x, f.y); g.rotate(f.a); for (const [c, l] of [['#ff6a3acc', 1], ['#ffd27acc', .7]]) { g.fillStyle = c; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, f.len * l * Math.sqrt(k), -.55, .55); g.fill(); } g.restore(); }
+    if (f.k === 'splash') for (let j = 0; j < 7; j++) ball(f.x + Math.cos(j * .9) * k * .8, f.y - Math.sin(k * 3) * .8 + k * .4, .09, '#c6ece4');
+    if (f.k === 'step') for (let j = 0; j < 5; j++) ball(f.x + Math.cos(j * 1.3) * k * .7, f.y + Math.sin(j * 1.3) * k * .3, .16 * o, '#efe6cf');
+    if (f.k === 'brace') { g.globalAlpha = 1; const h = f.to || f; g.strokeStyle = '#f3dfa8'; g.lineWidth = .14; g.beginPath(); g.arc(h.x, h.y - .4, 1, f.a - .9, f.a + .9); g.stroke(); }
+    if (f.k === 'pin' && f.to) { g.globalAlpha = 1; for (const s of [-1, 1]) { g.strokeStyle = '#f3dfa8'; g.lineWidth = .06; g.beginPath(); g.moveTo(f.to.x + s * .6, f.to.y - 1); g.lineTo(f.to.x + s * .15, f.to.y); g.stroke(); } ring(f.to.x, f.to.y, .7, '#f3dfa8', .05); }
+    if (f.k === 'ward') { g.globalAlpha = Math.min(1, o * 3); ball(f.x, f.y, 0, '#0000'); g.fillStyle = '#bfeaff22'; g.beginPath(); g.ellipse(f.x, f.y, 3, 1.8, 0, 0, 7); g.fill(); ring(f.x, f.y, 3, '#d6f3ff', .08); }
+    if (f.k === 'fireball') { ball(f.x, f.y - .2, 2 * Math.sqrt(k), '#ff6a3a88'); ball(f.x, f.y - .2, 1.3 * Math.sqrt(k), '#ffd27aaa'); ring(f.x, f.y, 2.2 * k, '#fff1c0', .1); }
     if (f.k === 'volley') for (let j = 0; j < 9; j++) { const a = j * 2.4, X = f.x + Math.cos(a) * j * .2, Y = f.y + Math.sin(a) * j * .13; g.strokeStyle = '#fff4e2'; g.lineWidth = .06; g.beginPath(); g.moveTo(X - .3 * o, Y - 3 * o - .5); g.lineTo(X, Y - 3 * o); g.stroke(); }
     if (f.k === 'cleave') { g.strokeStyle = '#fff'; g.lineWidth = .3 * o; g.beginPath(); g.ellipse(f.x, f.y - .3, 2.3, 1.5, 0, k * 6, k * 6 + 3.4); g.stroke(); }
     if (f.k === 'frost') { ball(f.x, f.y, 3.4 * k, '#bfeaff44'); ring(f.x, f.y, 3.6 * k, '#e6f8ff', .16); }
@@ -245,8 +289,11 @@ function effects(t) {
 function labels(t) {
   for (const n of NPCS) {
     text(n.name, n.x, n.y - 1.6, '#ffe39a');
-    if (n.id === 'elder' && (!me.quest.on || me.quest.n >= questAt(me.quest.i).n)) text(me.quest.on ? '?' : '!', n.x, n.y - 2 + Math.sin(t * 4) * .06, '#ffe05a', .8);
+    const st = stepOf(me.story), hunt = n.id === 'elder' && me.hunts && !st && (!me.quest.on || me.quest.n >= questAt(me.quest.i).n);
+    if (hunt) text(me.quest.on ? '?' : '!', n.x, n.y - 2 + Math.sin(t * 4) * .06, '#ffe05a', .8);
   }
+  for (const s of spots()) if (far(SITES[s.at]) < 14) text('!', SITES[s.at].x, SITES[s.at].y - (s.at === 'well' ? 2.6 : 2) + Math.sin(t * 4) * .06, '#ffe05a', .8);
+  if (linnHere()) text('Linn', LINN.x, LINN.y - 1.6, '#ffe39a');
   for (const e of ents.values()) {
     const top = e.kind === 'dragon' ? 4.4 : e.p ? (e.cls === 'mage' ? 2.05 : 1.65) : 1.35;
     if (e.p) text(`${e.name}  ${e.lvl}`, e.x, e.y - top, e.id === me.id ? '#fff' : '#a8e6ff');
@@ -255,7 +302,15 @@ function labels(t) {
     const s = says.get(e.id); if (s && t - s.at < 5) text(s.m.length > 42 ? s.m.slice(0, 40) + '…' : s.m, e.x, e.y - top - .45, '#fff');
   }
 }
+const LINN = { x: 33.4, y: 46 };
+const linnHere = () => me.story.ch > 2;
+// Story spots still open in the current step.
+const spots = () => { const s = me.story, st = stepOf(s); return st?.spots?.filter(o => !st.all || !s.seen.includes(o.at)) || []; };
+const spotNear = r => spots().filter(o => far(SITES[o.at]) < r).sort((a, b) => far(SITES[a.at]) - far(SITES[b.at]))[0];
 function questSpot() {
+  const st = stepOf(me.story);
+  if (st?.mob) return ents.get('s' + me.id) ? SITES.chalk : SITES.ditch;
+  if (st) return SITES[spots().sort((a, b) => far(SITES[a.at]) - far(SITES[b.at]))[0].at];
   if (!me.quest.on || me.quest.n >= questAt(me.quest.i).n) return NPCS[0];
   return { slime: { x: 60, y: 44 }, boar: { x: 30, y: 48 }, wolf: { x: 62, y: 26 }, bones: { x: 95, y: 57 }, imp: { x: 56, y: 86 }, dragon: LAIR }[questAt(me.quest.i).mob];
 }
@@ -274,9 +329,9 @@ const setText = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 const bar = (s, v, max, label) => { $(s + ' i').style.transform = `scaleX(${Math.max(0, Math.min(1, v / max))})`; setText($(s + ' span'), label ?? `${v} / ${max}`); };
 function hud() {
   setText($('#who'), `${me.name}, level ${me.lvl}`);
-  bar('#vitals .hp', me.hp, me.maxhp); bar('#vitals .mp', me.mp, me.maxmp); bar('#vitals .xp', me.xp, me.need, me.lvl >= 20 ? 'Top level' : `${me.xp} / ${me.need} XP`);
-  const q = questAt(me.quest.i), done = me.quest.n >= q.n;
-  setText($('#track'), !me.quest.on ? 'Elder Maren has a quest for you' : done ? 'Done! Return to Elder Maren' : `${q.title}: ${me.quest.n} of ${q.n} ${MOBS[q.mob].plural}`);
+  bar('#vitals .hp', me.hp, me.maxhp, me.shield ? `${me.hp} / ${me.maxhp} +${me.shield}` : undefined); bar('#vitals .mp', me.mp, me.maxmp); bar('#vitals .xp', me.xp, me.need, me.lvl >= 20 ? 'Top level' : `${me.xp} / ${me.need} XP`);
+  const q = questAt(me.quest.i), done = me.quest.n >= q.n, st = stepOf(me.story);
+  setText($('#track'), st ? st.goal + (st.count ? `: ${me.story.n} of ${st.count}` : st.all ? `: ${me.story.seen.length} of ${st.spots.length}` : '') : !me.quest.on ? 'Act I is done. Maren has hunts for you' : done ? 'Done! Return to Elder Maren' : `${q.title}: ${me.quest.n} of ${q.n} ${MOBS[q.mob].plural}`);
   $('#fallen').hidden = !me.dead; if (me.dead) { chase = false; walkTo = null; }
   if ($('#panel').open) render();
 }
@@ -285,22 +340,33 @@ function buildActions() {
     // Act on touch-down: iOS does not send clicks for a second finger while the first is steering.
     b.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); f(); } };
     b.onclick = e => { if (e.detail === 0) f(); }; return b; };
-  $('#actions').replaceChildren(act('Attack', 'Space', attack), act(c.skills[0].name, '1', () => useSkill(0)), act(c.skills[1].name, '2', () => useSkill(1)), act('Potion', 'Q', () => send({ t: 'potion' })));
+  $('#actions').replaceChildren(act('Attack', 'Space', attack), act(c.skills[0].name, '1', () => useSkill(0)), act(c.skills[1].name, '2', () => useSkill(1)), act('Potion', 'Q', () => send({ t: 'potion' })),
+    act('Step', 'Shift', () => send({ t: 'step' })), act(c.react.name, '3', () => send({ t: 'react' })));
 }
 let talkTo = null;
 function cooldowns(ms) {
   if (!pos) return;
   const b = $('#actions').children, c = CLASSES[me.cls].skills, el = (ms - meAt) / 1000;
-  [c[0].cd, c[1].cd, 8].forEach((cd, i) => { b[i + 1].lastChild.style.transform = `scaleY(${Math.max(0, (me.cds[i] - el) / cd)})`; });
-  const touch = coarse(); ['Space', '1', '2', `Q, ${me.pot} left`].forEach((k, i) => setText(b[i].children[0], touch ? i === 3 ? `${me.pot} left` : '' : k));
+  b[5].disabled = me.lvl < REACT_LEVEL;
+  [c[0].cd, c[1].cd, 8, STEP.cd, CLASSES[me.cls].react.cd].forEach((cd, i) => { b[i + 1].lastChild.style.transform = `scaleY(${Math.max(0, (me.cds[i] - el) / cd)})`; });
+  const touch = coarse(); const lock = me.lvl < REACT_LEVEL && `Level ${REACT_LEVEL}`;
+  ['Space', '1', '2', `Q, ${me.pot} left`, 'Shift', lock || '3'].forEach((k, i) => setText(b[i].children[0], touch ? i === 3 ? `${me.pot} left` : i === 5 && lock || '' : k));
   setText($('#zone'), ZONES[Math.hypot(pos.x - LAIR.x, pos.y - LAIR.y) < 9 ? 'ash' : zoneAt(pos.x, pos.y)] + (solo ? '' : `, ${online} online`));
   const foe = ents.get(me.foe); $('#foe').hidden = !foe;
   if (foe) { setText($('#foe strong'), `${MOBS[foe.kind].name}, level ${MOBS[foe.kind].lvl}`); bar('#foe', foe.hp, foe.max); }
-  talkTo = NPCS.find(n => far(n) < 2.6) || null; $('#talk').hidden = !talkTo; if (talkTo) setText($('#talk'), talkTo.id === 'elder' ? 'Talk to Elder Maren' : 'Trade with Osk');
+  const spot = spotNear(2.4), npc = !spot && (NPCS.find(n => far(n) < 2.6) || (linnHere() && far(LINN) < 2.4 && { id: 'linn' }));
+  talkTo = spot || npc || null; $('#talk').hidden = !talkTo || ($('#panel').open && !docked);
+  if (spot) setText($('#talk'), stepOf(me.story).count ? `${spot.label} (${me.story.n} of ${stepOf(me.story).count})` : spot.label);
+  else if (npc) setText($('#talk'), { elder: 'Talk to Elder Maren', trader: 'Trade with Osk', linn: 'Talk to Linn' }[npc.id]);
 }
-function talk() { if (talkTo) open(talkTo.id); }
+function talk() { if (talkTo) talkTo.at ? useSpot(talkTo) : open(talkTo.id); }
+function useSpot(s) {
+  const st = stepOf(me.story);
+  if (st.count) return send({ t: 'story', step: st.id, spot: s.at });
+  scene = { step: st, spot: s, ch: CHAPTERS[me.story.ch], heard: [], out: null }; open('scene');
+}
 $('#talk').onclick = talk;
-$('#track').onclick = () => { walkTo = null; note(me.quest.on && me.quest.n < questAt(me.quest.i).n ? questAt(me.quest.i).text : 'Follow the yellow dot on your map.'); };
+$('#track').onclick = () => { walkTo = null; if (stepOf(me.story)) return open('journal'); note(me.quest.on && me.quest.n < questAt(me.quest.i).n ? questAt(me.quest.i).text : 'Follow the yellow dot on your map.'); };
 function toggleChat() { const f = $('#say'); f.classList.toggle('on'); if (f.classList.contains('on')) $('#saybox').focus(); }
 $('#chatbtn').onclick = toggleChat;
 $('#say').onsubmit = e => { e.preventDefault(); const m = $('#saybox').value.trim(); if (m) send({ t: 'chat', m }); $('#saybox').value = ''; $('#say').classList.remove('on'); $('#saybox').blur(); };
@@ -317,20 +383,68 @@ const row = (ic, name, cls, sub, ...b) => make('div', { className: 'row' }, ic, 
 const para = (m, c = '') => make('p', { textContent: m, className: c });
 const EFFECT = { weapon: n => `+${n} damage`, armor: n => `+${n} defence`, charm: n => `+${n * 3} health` };
 const itemRow = (it, ...b) => { const cur = me.eq[it.slot], d = it.pow - (cur?.pow || 0); return row(icon(it.slot, RC[it.rar]), it.name, 'r' + it.rar, `${EFFECT[it.slot](it.pow)}${cur === it ? '' : d > 0 ? ', better' : d < 0 ? ', weaker' : ', same'}`, ...b); };
+// The bite puzzle: w is a wide tooth, n a narrow one. Drawn the same way for the crust and the tokens.
+function teeth(pattern, col, bg) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); let x = 6, d = '';
+  for (const c of pattern) { const w = c === 'w' ? 26 : 12; d += `M${x} 0h${w}v14a${w / 2} 10 0 0 1-${w} 0z`; x += w + 5; }
+  s.setAttribute('viewBox', '0 0 132 34'); s.setAttribute('class', 'teeth'); s.style.background = bg;
+  const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', d); p.setAttribute('fill', col); s.append(p); return s;
+}
+let scene = null;
+function storyEvent(m) {
+  if (!scene || scene.step.id !== m.step) { // finished out in the world, not in a conversation
+    if (m.step === 'lower') note('Thirteen. Then the water moves.');
+    if (m.step === 'slime') note(m.choice === 'jar' ? 'A sample jar rolls out. There is a pipe number on it.' : 'It panics on the dry chalk and bolts, leaving a wet trail.');
+    return;
+  }
+  const c = scene.spot.choices.find(c => c.id === m.choice);
+  scene.out = { says: c.says, done: CHAPTERS.find(x => x.id === m.done) }; drawn = '';
+  if (!c.says && !m.done) $('#panel').close(); else render();
+}
+const picture = (src, alt) => make('img', { src: `img/${src}.jpg`, alt, className: 'plate' });
+function sceneBody() {
+  const { spot, out, heard, ch } = scene, kids = [], f = me.story.flags, go = (l, fn, cls = 'go') => { const b = make('button', { textContent: l, className: cls }); b.onclick = fn; return b; };
+  if (ch.n === 1 && spot.at !== 'elder' && !spot.art) kids.push(picture('square', 'The market square and its steaming well'));
+  kids.push(para(out?.says || textOf(spot, f), 'speech'));
+  if (out) {
+    if (out.done) kids.push(make('div', { className: 'reward' }, make('b', { textContent: `Chapter ${out.done.n} complete` }), para(`${out.done.xp} XP, ${out.done.gold} gold and ${/^[AEIOU]/.test(out.done.gift) ? 'an' : 'a'} ${out.done.gift.toLowerCase()}.`),
+      ...(out.done.n === 3 ? [para(`${CLASSES[me.cls].react.name} is unlocked. Use it with ${coarse() ? 'its new button' : 'the 3 key'}.`)] : [])));
+    kids.push(go('Continue', () => $('#panel').close())); return kids;
+  }
+  if (spot.art === 'loaf') kids.push(make('div', { className: 'crust' }, make('b', { textContent: 'The bite in the crust' }), teeth('wwnwn', '#f6f0df', '#a8682f')));
+  for (const h of heard) kids.push(para(h, 'answer'));
+  for (const c of spot.choices) {
+    if (c.reply && heard.includes(c.reply)) continue;
+    const b = go(c.label, () => { const back = c.reply || c.wrong; if (back) { scene.heard = c.wrong ? [back] : [...heard, back]; drawn = ''; render(); } else send({ t: 'story', step: scene.step.id, spot: spot.at, choice: c.id }); }, c.reply ? '' : 'go');
+    if (c.teeth) { b.prepend(teeth(c.teeth, '#5b4118', '#d9b65f')); b.className = 'token'; }
+    kids.push(b);
+  }
+  if (spot.at === 'trader' || (spot.at === 'elder' && me.hunts)) kids.push(go(spot.at === 'trader' ? 'Trade instead' : 'Ask about hunts', () => { scene = null; open(spot.at); }, ''));
+  return kids;
+}
+const LOOK = { linen: { osk: 'You gave the linen to Osk.', maren: 'You gave the linen to Maren.' }, slime: { trail: 'You led the slime over the chalk.', jar: 'You fought the slime for its sample jar.' }, pipe: { mark: 'You marked the pipe for repair.', plug: 'You took the plug to the mill.' }, rope: { linn: 'You hauled up Linn, and the seed was lost.', seed: 'You saved the seed, and Linn broke her wrist.' } };
 const PANELS = {
+  scene: () => [scene.spot.who, sceneBody(), true],
+  linn: () => ['Linn', [para(REMARKS.linn(me.story.flags), 'speech')], true],
+  journal: () => { const s = me.story, f = s.flags, mine = { loaf: ['linen'], rain: ['slime', 'pipe'], rope: ['rope'] };
+    return ['Journal', [para('The Drowned Bell, Act I', 'act'), ...CHAPTERS.map((c, i) => { const st = i === s.ch && stepOf(s);
+      return make('section', { className: i > s.ch ? 'chapter later' : 'chapter' }, make('i', { textContent: c.n }), make('div', {}, make('h3', { textContent: i > s.ch ? 'Not yet told' : c.title }), make('small', { textContent: `${c.place}, ${c.xp} XP${i < s.ch ? ', finished' : ''}` }),
+        ...mine[c.id].filter(k => f[k]).map(k => para(LOOK[k][f[k]])), ...(st ? [make('b', { textContent: st.goal })] : []))); }),
+      para(s.ch > 2 ? 'Chapter 4 is still being written. Maren has hunts for you in the meantime.' : 'Follow the yellow dot on the map to the next step.', 'fine')], true]; },
   bag: () => ['Bag', [
     make('p', { className: 'sum' }, ...[`${me.gold} gold`, `${me.dmg} damage`, `${me.def} defence`, `${me.bag.length} of 20 full`].map(m => make('span', { textContent: m }))),
     ...['weapon', 'armor', 'charm'].map(s => me.eq[s] ? itemRow(me.eq[s], make('span', { textContent: 'Worn', className: 'fine' })) : row(icon(s, '#4b7773'), `No ${s}`, '', 'Defeat monsters to find one')),
-    ...me.bag.map(it => itemRow(it, btn('Wear', { t: 'equip', id: it.id }, true)))]],
-  trader: () => ['Osk the trader', [para('Potions, and fair prices for whatever you dragged home.'), para(`You have ${me.gold} gold.`),
+    ...me.bag.map(it => itemRow(it, btn('Wear', { t: 'equip', id: it.id }, true))),
+    ...(me.chest.length ? [make('b', { textContent: 'Your chest' }), para('Finds land here when your bag is full. Nothing is ever lost.', 'fine'), ...me.chest.map(it => itemRow(it, btn('Take', { t: 'unchest', id: it.id }, false, me.bag.length >= 20)))] : [])]],
+  trader: () => ['Osk the trader', [para(REMARKS.trader(me.story.flags), 'speech'), para(`You have ${me.gold} gold.`),
     row(icon('potion', '#ff7a8c'), 'Healing potion', '', `Restores 45% health. You have ${me.pot}.`, btn(`Buy, ${POTION_PRICE} gold`, { t: 'buyPotion' }, true, me.gold < POTION_PRICE)),
     ...me.bag.map(it => itemRow(it, btn(`Sell, ${sellPrice(it)}`, { t: 'sell', id: it.id })))]],
-  elder: () => { const q = questAt(me.quest.i), done = me.quest.n >= q.n; return ['Elder Maren', [make('b', { textContent: q.title }), para(done && me.quest.on ? 'You did it. The town sleeps easier tonight.' : q.text),
+  elder: () => { if (!me.hunts) return ['Elder Maren', [para(REMARKS.elder(me.story.flags), 'speech')], true]; const q = questAt(me.quest.i), done = me.quest.n >= q.n; return ['Elder Maren', [para(REMARKS.elder(me.story.flags), 'speech'), make('b', { textContent: q.title }), para(done && me.quest.on ? 'You did it. The town sleeps easier tonight.' : q.text),
     para(`Defeat ${q.n} ${MOBS[q.mob].plural}${me.quest.on ? ` (${me.quest.n} so far)` : ''}. Reward: ${q.xp} XP and ${q.gold} gold.`, 'fine'),
     ...(!me.quest.on ? [btn('Accept quest', { t: 'quest' }, true)] : done ? [btn('Collect reward', { t: 'quest' }, true)] : [])]]; },
-  wardrobe: () => ['Wardrobe', [para(`You have ${me.embers} embers.`), para(solo ? 'Looks only: nothing here makes you stronger. These are free test embers, and no real money is involved.' : 'Looks only: nothing here makes you stronger.', 'fine'),
-    ...Object.entries(COSMETICS).map(([id, c]) => { const own = me.owned.includes(id), on = me.look[c.slot] === id; return row(icon(c.slot, c.color), c.name, '', own ? on ? 'Wearing now' : 'Owned' : `${c.price} embers`, btn(own ? on ? 'Take off' : 'Wear' : 'Get', { t: 'cosmetic', id }, !own, !own && me.embers < c.price)); })]],
-  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Tab next target, E talk, B bag, Enter chat.', 'fine')]],
+  wardrobe: () => ['Wardrobe', [picture('loom', 'A heron cloak and a fox beside a loom'), para(`You have ${me.embers} embers.`), para(solo ? 'Looks only: nothing here makes you stronger. These are free test embers, and no real money is involved.' : 'Looks only: nothing here makes you stronger.', 'fine'),
+    ...Object.entries(COSMETICS).map(([id, c]) => { const own = me.owned.includes(id), on = me.look[c.slot] === id; return row(icon(c.slot, c.color), c.name, '', own ? on ? 'Wearing now' : 'Owned' : c.earned || `${c.price} embers`, c.earned && !own ? make('span', { className: 'fine', textContent: 'Earn it' }) : btn(own ? on ? 'Take off' : 'Wear' : 'Get', { t: 'cosmetic', id }, !own, !own && me.embers < c.price)); })]],
+  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('A dotted shape on the ground means a heavy hit is coming. Step moves you out of it. At level 4 you also unlock a class reaction.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Shift sidestep, 3 class reaction, Tab next target, E talk, J journal, B bag, Enter chat.', 'fine')]],
 };
 let shown = null, drawn = '';
 function open(k) { if (!me) return; shown = k; drawn = ''; keys.clear(); walkTo = null; if (!$('#panel').open) showPanel(); render(); }
@@ -339,9 +453,9 @@ function showPanel() { docked = !!spread; document.body.toggleAttribute('data-do
 $('#panel').addEventListener('close', () => { if ($('#panel').open) return; docked = false; document.body.removeAttribute('data-docked'); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && docked) $('#panel').close(); });
 function render() {
-  const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.eq, me.quest, me.embers, me.owned, me.look, me.dmg]);
+  const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.chest, me.eq, me.quest, me.story, me.hunts, me.lvl, me.embers, me.owned, me.look, me.dmg]);
   if (sig === drawn) return; drawn = sig;
-  const [h, kids] = PANELS[shown](); $('#panel h2').textContent = h; $('#body').replaceChildren(...kids);
+  const [h, kids, paper] = PANELS[shown](); $('#panel').classList.toggle('paper', !!paper); $('#panel h2').textContent = h; $('#body').replaceChildren(...kids);
 }
 $('#shut').onclick = () => $('#panel').close();
 $('#panel').onclick = e => { if (!docked && e.target === $('#panel')) $('#panel').close(); };
@@ -356,7 +470,7 @@ const cards = Object.entries(CLASSES).map(([id, c]) => {
 const pick = () => cards.forEach(b => b.setAttribute('aria-checked', b.dataset.id === cls));
 $('#classes').append(...cards); pick();
 const saved = () => { const v = store.get(KEY); if (!v) return null; if (!solo) return { token: v }; try { return { profile: JSON.parse(v) }; } catch { return null; } };
-function showResume() { const s = saved(), b = $('#resume'); b.hidden = !s; b.disabled = false; if (s) b.textContent = s.profile ? `Continue as ${s.profile.name}, level ${s.profile.lvl}` : 'Continue with your saved hero'; }
+function showResume() { const s = saved(), b = $('#resume'); b.hidden = !s; b.disabled = false; if (s) b.textContent = s.profile ? `Continue as ${s.profile.name}, level ${s.profile.lvl}` : 'Continue with your saved hero'; b.className = s ? 'go' : 'quiet'; $('#play').className = s ? '' : 'go'; }
 const start = join => { $('#joinmsg').textContent = ''; $('#play').disabled = $('#resume').disabled = true; connect(join).catch(() => { $('#joinmsg').textContent = 'Could not start the game. Reload to try again.'; $('#play').disabled = false; }); };
 $('#join').onsubmit = e => {
   e.preventDefault(); const name = $('#name').value.trim().replace(/ +/g, ' ');

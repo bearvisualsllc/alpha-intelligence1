@@ -22,8 +22,19 @@ Opening `public/` from any static host runs a solo version, with the same rules 
 | `public/shared/rules.js` | All balance: classes, monsters, quests, prices |
 | `public/shared/world.js` | The island map and collision |
 | `public/shared/game.js` | The simulation. The server decides every outcome |
+| `public/shared/story.js` | The Drowned Bell: chapters, choices and what people say |
 | `server.js` | Web server, WebSockets, saves, ember ledger |
 | `public/client.js`, `public/art.js` | Controls, interface and drawing |
+
+## Story and design book
+
+The game follows the *Hollowmere: The Drowned Bell* design book. Built so far is its Stage 01, the solo slice: chapters 1 to 3 with their choices, the earned ferry cloak, class reactions at level 4, the sidestep, announced heavy attacks, the field drop table and a chest that catches finds when the bag is full.
+
+Choices are stored per hero, and only that player sees the results. The `journey` table records each finished step by player number, which is what the book's 20-player test needs. For example, how many heroes finished chapter 3:
+
+    sqlite3 data/game.db "select count(distinct player) from journey where step = 'rope.pull'"
+
+Not built yet: chapters 4 to 12, parties and revives, dungeons, raids, arena, Black Strand, legendary claims, guilds, crafting and the exchange. Until chapter 4 exists, Maren offers the older hunts after chapter 3.
 
 ## Screens
 

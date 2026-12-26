@@ -8,6 +8,12 @@ export const NPCS = [
   { id: 'elder', name: 'Elder Maren', role: 'Quests', x: 56.8, y: 58.2 },
   { id: 'trader', name: 'Osk the trader', role: 'Shop', x: 63.6, y: 58.4 },
 ];
+// Places the story uses. Kept clear of trees and rocks.
+export const SITES = {
+  well: { x: 60.5, y: 61.6 }, elder: { x: 56.8, y: 58.2 }, trader: { x: 63.6, y: 58.4 },
+  marker: { x: 62.6, y: 74 }, ditch: { x: 65.5, y: 75.6 }, chalk: { x: 67.6, y: 72.6 }, pipe: { x: 70.5, y: 77 },
+  oak: { x: 26.6, y: 43.8 }, ring: { x: 33.6, y: 43.8 }, race: { x: 30.1, y: 45.4 },
+};
 export const HOUSES = [[50, 52], [66, 52], [50, 66], [66, 66]]; // top-left tile, 4 wide by 3 deep
 
 export function hash(x, y, s = 0) {
@@ -66,11 +72,13 @@ export function makeWorld() {
   for (let y = 53; y < 68; y++) for (let x = 53; x < 68; x++)
     if (Math.hypot(x + .5 - 60, y + .5 - 60) < 5.4) tile[at(x, y)] = T.PLAZA;
 
+  for (let y = 36; y < 45; y++) for (const x of [29, 30]) tile[at(x, y)] = T.SHALLOW; // the mill race
+  const clear = (x, y) => Object.values(SITES).some(s => Math.hypot(s.x - x - .5, s.y - y - .5) < 2.4) || (Math.abs(x - 30) < 5 && y > 38 && y < 48);
   const add = (k, x, y, block = true) => { props.push({ k, x: x + .5, y: y + .5 }); if (block) solid[at(x, y)] = 1; };
   for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
     const t = tile[at(x, y)], z = zoneAt(x, y), r = hash(x, y, 3), q = hash(x, y, 4);
     if (t <= T.SHALLOW) { solid[at(x, y)] = 1; continue; }
-    if (t >= T.PATH || z === 'town' || Math.hypot(x - LAIR.x, y - LAIR.y) < 8) continue;
+    if (t >= T.PATH || z === 'town' || clear(x, y) || Math.hypot(x - LAIR.x, y - LAIR.y) < 8) continue;
     if (t === T.SAND) { if (r < .05) add('rock', x, y); continue; }
     const thick = .5 + noise(x / 6, y / 6, 6);
     if (z === 'meadow' && r < .05 * thick) add(q < .6 ? 'oak' : 'rock', x, y);
@@ -83,6 +91,8 @@ export function makeWorld() {
     props.push({ k: 'house', x: hx + 2, y: hy + 2.9, v: props.length % 2 });
     for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) solid[at(hx + x, hy + y)] = 1;
   }
+  for (const k of ['marker', 'ditch', 'chalk', 'pipe', 'ring']) props.push({ k, ...SITES[k], v: 0 });
+  props.push({ k: 'post', ...SITES.oak, v: 0 });
   add('well', 60, 60);
   for (const [x, y] of [[56, 55], [64, 55], [55, 64], [65, 64]]) add('lamp', x, y);
 
