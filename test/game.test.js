@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { Game, newProfile } from '../public/shared/game.js';
 import { stepOf } from '../public/shared/story.js';
-import { MOBS, questAt, CLASSES, need } from '../public/shared/rules.js';
+import { MOBS, questAt, CLASSES, need, stats, unspent, ATTR_MAX, FORM } from '../public/shared/rules.js';
 import { NPCS, SITES, blocked, N } from '../public/shared/world.js';
 import { startServer } from '../server.js';
 
@@ -192,4 +192,25 @@ test('a full bag sends finds to the chest, and earned cloaks cannot be bought', 
 test('heroes saved before the story keep their hunts', () => {
   const g = new Game(), { story, hunts, chest, ...old } = newProfile('Ada', 'mage'); old.quest = { i: 2, n: 3, on: true }; old.lvl = 6;
   const p = g.join(old, () => {}); g.tick(.066); assert.ok(p.hunts); assert.equal(p.quest.n, 3); assert.equal(p.story.ch, 0);
+});
+
+test('level points raise stats, cannot be overspent, and move for gold only', () => {
+  const { g, p } = setup(); const raise = k => g.handle(p.id, { t: 'raise', k });
+  raise('might'); assert.equal(unspent(p), 0); assert.deepEqual(p.attr, {});
+  p.lvl = 3; const a = stats(p);
+  for (const k of ['might', 'vigor', 'guard', 'focus', 'grace', 'constructor', 'nope']) raise(k);
+  assert.equal(unspent(p), 0); assert.deepEqual(p.attr, { might: 1, vigor: 1, guard: 1, focus: 1 });
+  const b = stats(p); assert.equal(b.maxhp, a.maxhp + 7); assert.equal(b.maxmp, a.maxmp + 3); assert.ok(b.def > a.def && b.power > a.power && b.dmg >= a.dmg);
+  goto(p, NPCS[0]); p.gold = 29; g.handle(p.id, { t: 'respec' }); assert.equal(unspent(p), 0);
+  p.gold = 30; const e = p.embers; g.handle(p.id, { t: 'respec' }); assert.equal(unspent(p), 4); assert.equal(p.gold, 0); assert.equal(p.embers, e);
+  p.lvl = 20; for (let i = 0; i < 60; i++) raise('might'); assert.equal(p.attr.might, ATTR_MAX);
+});
+
+test('looks are cleaned, saved and never change stats', () => {
+  const g = new Game(), prof = newProfile('Ada', 'mage', 0, { build: 2, skin: 99, hair: '<b>', dye: 3, extra: 1 });
+  assert.deepEqual(Object.keys(prof.form), Object.keys(FORM)); assert.equal(prof.form.build, 2); assert.equal(prof.form.skin, FORM.skin[1]); assert.equal(prof.form.hair, FORM.hair[1]);
+  const p = g.join(prof, () => {}), before = stats(p);
+  g.handle(p.id, { t: 'restyle', form: { hair: 4 } }); assert.equal(prof.form.hair, 4); assert.deepEqual(stats(p), before);
+  const old = newProfile('Bo', 'ranger'); delete old.form; delete old.attr; old.lvl = 7;
+  const q = g.join(old, () => {}); assert.equal(unspent(q), 12); assert.equal(q.form.build, FORM.build[1]);
 });

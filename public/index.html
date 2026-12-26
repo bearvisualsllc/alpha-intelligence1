@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Hollowmere</title>
-<meta name="claude:search" content="Hollowmere is a top-down fantasy role-playing game played in the browser. Pick a warrior, ranger or mage and follow The Drowned Bell, a story about a town, a well and thirteen loaves of bread, with choices that change what you see. Fight monsters, collect gear and face a dragon. Misty painted lake on the title, autumn island in play. An MMORPG in the spirit of classic online worlds.">
+<meta name="claude:search" content="Hollowmere is a 3D fantasy role-playing game played in the browser. Pick a warrior, ranger or mage and follow The Drowned Bell, a story about a town, a well and thirteen loaves of bread, with choices that change what you see. Fight monsters, collect gear and face a dragon. Misty painted lake on the title, autumn island in play. An MMORPG in the spirit of classic online worlds.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;1,6..72,500&family=Nunito+Sans:wght@500;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="stage"></canvas>
 <canvas id="view" aria-label="Game world"></canvas>
 
 <main id="title">
@@ -19,10 +20,16 @@
     <label for="name">Name your hero</label>
     <input id="name" maxlength="15" autocomplete="off" spellcheck="false" placeholder="2 to 15 letters">
     <div id="classes" role="radiogroup" aria-label="Class"></div>
-    <button class="go" id="play">Enter the island</button>
+    <button class="go" id="next">Next: your look</button>
     <button type="button" class="quiet" id="resume" hidden></button>
     <p id="joinmsg" role="status"></p>
   </form>
+  <section id="maker" hidden>
+    <div id="mirror"><h2 id="makename"></h2></div>
+    <div id="made"><div id="looks" class="looks"></div>
+      <div id="makego"><button type="button" id="back">Back</button><button type="button" id="dice">Surprise me</button><button type="button" class="go" id="play">Enter the island</button></div>
+      <p id="makemsg" role="status"></p></div>
+  </section>
 </main>
 
 <div id="hud" hidden>
@@ -44,7 +51,7 @@
     <form id="say"><input id="saybox" maxlength="140" autocomplete="off" placeholder="Say something" aria-label="Chat"><button>Send</button></form>
   </section>
   <nav id="menu">
-    <button data-open="bag">Bag</button><button data-open="wardrobe">Wardrobe</button><button id="chatbtn">Chat</button><button data-open="journal">Journal</button><button data-open="help">Help</button>
+    <button data-open="hero">Hero</button><button data-open="bag">Bag</button><button data-open="wardrobe">Wardrobe</button><button id="chatbtn">Chat</button><button data-open="journal">Journal</button><button data-open="help">Help</button>
   </nav>
   <div id="stick" hidden><i></i></div>
   <div id="actions"></div>

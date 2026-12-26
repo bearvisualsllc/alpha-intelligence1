@@ -12,6 +12,23 @@ export const CLASSES = {
     skills: [{ name: 'Fireball', mp: 22, cd: 4 }, { name: 'Frost ring', mp: 28, cd: 10 }], react: { name: 'Glass ward', cd: 16 } },
 };
 
+// Two points to place at every level. They can be moved for gold at Elder Maren, never for embers.
+export const ATTR = {
+  might:  { name: 'Might', blurb: 'Weapon damage', each: '+1.5% damage' },
+  vigor:  { name: 'Vigour', blurb: 'Health', each: '+7 health' },
+  guard:  { name: 'Guard', blurb: 'Defence', each: '+1.5 defence' },
+  focus:  { name: 'Focus', blurb: 'Skills and mana', each: '+2% skill power, +3 mana' },
+  grace:  { name: 'Grace', blurb: 'Critical hits', each: '+0.6% critical chance' },
+};
+export const POINTS = 2, ATTR_MAX = 25;
+export const spent = p => Object.keys(ATTR).reduce((n, k) => n + (p.attr?.[k] || 0), 0);
+export const unspent = p => POINTS * (p.lvl - 1) - spent(p);
+export const respecCost = p => p.lvl * 10;
+
+// How a hero looks: [number of choices, default]. Purely visual.
+export const FORM = { build: [3, 1], skin: [8, 2], hair: [7, 1], tint: [8, 1], beard: [4, 0], dye: [8, 0], hat: [2, 1] };
+export const cleanForm = f => Object.fromEntries(Object.entries(FORM).map(([k, [n, d]]) => [k, Number.isInteger(f?.[k]) && f[k] >= 0 && f[k] < n ? f[k] : d]));
+
 export const MOBS = {
   slime:  { name: 'Mere slime', plural: 'mere slimes', lvl: 1, hp: 30, dmg: 4, speed: 1.7, range: 1.2, xp: 11, gold: 3, zone: 'meadow', count: 26, aggro: 0 },
   boar:   { name: 'Tusk boar', plural: 'tusk boars', lvl: 3, hp: 62, dmg: 8, speed: 2.8, range: 1.3, xp: 22, gold: 6, zone: 'woods', count: 20, aggro: 3, heavy: { shape: 'lane', warn: 1.4, len: 4.5, mult: 1.8 } },
@@ -60,11 +77,13 @@ export const PREFIX = { slime: 'Damp', boar: 'Bristle', wolf: 'Moorfang', bones:
 export const need = l => Math.round(50 * l ** 1.7);
 export const sellPrice = it => Math.round(it.pow * (1 + it.rar) * .9) + 2;
 export function stats(p) {
-  const c = CLASSES[p.cls], pow = s => p.eq[s]?.pow || 0;
+  const c = CLASSES[p.cls], pow = s => p.eq[s]?.pow || 0, a = k => p.attr?.[k] || 0;
   return {
-    maxhp: Math.round(c.hp + 14 * (p.lvl - 1) + pow('charm') * 3),
-    maxmp: Math.round(c.mp + 5 * (p.lvl - 1)),
-    dmg: Math.round(c.dmg * (1 + .16 * (p.lvl - 1)) + pow('weapon')),
-    def: pow('armor'),
+    maxhp: Math.round(c.hp + 14 * (p.lvl - 1) + pow('charm') * 3 + a('vigor') * 7),
+    maxmp: Math.round(c.mp + 5 * (p.lvl - 1) + a('focus') * 3),
+    dmg: Math.round((c.dmg * (1 + .16 * (p.lvl - 1)) + pow('weapon')) * (1 + a('might') * .015)),
+    def: Math.round(pow('armor') + a('guard') * 1.5),
+    crit: .1 + a('grace') * .006,
+    power: 1 + a('focus') * .02,
   };
 }

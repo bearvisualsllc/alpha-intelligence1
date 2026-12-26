@@ -1,8 +1,10 @@
 import { MODE } from './config.js';
 import { makeWorld, step, zoneAt, ZONES, NPCS, SITES, N, LAIR } from './shared/world.js';
-import { CLASSES, MOBS, COSMETICS, RARITY, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
+import { CLASSES, MOBS, COSMETICS, RARITY, ATTR, ATTR_MAX, FORM, cleanForm, spent, respecCost, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
 import { CHAPTERS, REMARKS, stepOf, textOf } from './shared/story.js';
 import { drawGround, drawProp, drawHero, drawMob, drawBridge, drop, glow, mapImage } from './art.js';
+import { createStage, createPortrait } from './stage.js';
+import { SKIN, TINT, DYES } from './actors.js';
 
 const $ = s => document.querySelector(s);
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -15,7 +17,7 @@ const ents = new Map(), fx = [], floats = [], says = new Map();
 async function connect(join) {
   if (solo) {
     const { Game, newProfile } = await import('./shared/game.js');
-    profile = join.profile || newProfile(join.name, join.cls, 600);
+    profile = join.profile || newProfile(join.name, join.cls, 600, join.form);
     const keep = p => { profile = p; store.set(KEY, JSON.stringify(p)); };
     const game = new Game({ save: keep });
     const p = game.join(profile, m => receive(structuredClone(m)));
@@ -34,12 +36,12 @@ async function connect(join) {
   send = m => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
 }
 function leaveToTitle(m) {
-  playing = false; me = pos = null; ents.clear(); $('#hud').hidden = true; $('#title').hidden = false; $('#panel').close();
-  showResume(); $('#joinmsg').textContent = m; $('#play').disabled = false;
+  playing = false; me = pos = null; ents.clear(); stage?.clear(); $('#hud').hidden = true; $('#title').hidden = false; $('#panel').close();
+  maker(false); showResume(); $('#joinmsg').textContent = m; $('#play').disabled = false;
 }
 
 function receive(m) {
-  if (m.t === 'refused') { if (m.forget) { store.set(KEY, null); showResume(); } $('#joinmsg').textContent = m.m; $('#play').disabled = $('#resume').disabled = false; }
+  if (m.t === 'refused') { if (!$('#maker').hidden) maker(false); if (m.forget) { store.set(KEY, null); showResume(); } $('#joinmsg').textContent = m.m; $('#play').disabled = $('#resume').disabled = false; }
   if (m.t === 'welcome') {
     if (m.token) store.set(KEY, m.token);
     playing = true; $('#title').hidden = true; $('#hud').hidden = false; document.activeElement?.blur();
@@ -55,7 +57,7 @@ function receive(m) {
       const { x, y, ...rest } = o; Object.assign(e, rest, { tx: x, ty: y });
       if (Math.hypot(e.x - x, e.y - y) > 4) { e.x = x; e.y = y; }
     };
-    for (const [id, x, y, hp, max, lvl, name, cls, look, face, moving, dead] of m.players) put(id, { p: 1, x, y, hp, max, lvl, name, cls, look, face, moving, dead });
+    for (const [id, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form] of m.players) put(id, { p: 1, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form });
     for (const [id, x, y, hp, kind, face, slow] of m.mobs) put(id, { x, y, hp, max: MOBS[kind].hp, kind, face, slow });
     for (const id of ents.keys()) if (!seen.has(id)) ents.delete(id);
   }
@@ -65,22 +67,24 @@ function event(m) {
   const o = ents.get(m.id), now = performance.now() / 1000;
   if (m.e === 'hit') {
     const by = ents.get(m.by);
-    if (by) { by.swing = 1; if (m.k !== 'skill' && ['ranger', 'mage', 'imp'].includes(m.k) && o) fx.push({ k: 'shot', x: by.x, y: by.y - .7, to: o, c: { ranger: '#fff4e2', mage: '#ffb35c', imp: '#ff6a3a' }[m.k], at: now, d: .18 }); }
-    if (o) { floats.push({ x: o.x + (Math.random() - .5) * .5, y: o.y - (o.kind === 'dragon' ? 2.6 : 1.3), m: m.n + (m.crit ? '!' : ''), c: o.p ? '#ff8f80' : m.crit ? '#ffe05a' : '#fff', big: m.crit, at: now }); o.flash = now; }
+    if (by) { by.swing = 1; if (o) by.aim = { o, at: now }; if (stage && o && m.k !== 'skill' && ['ranger', 'mage', 'imp'].includes(m.k)) stage.shoot(by, o, m.k); else if (m.k !== 'skill' && ['ranger', 'mage', 'imp'].includes(m.k) && o) fx.push({ k: 'shot', x: by.x, y: by.y - .7, to: o, c: { ranger: '#fff4e2', mage: '#ffb35c', imp: '#ff6a3a' }[m.k], at: now, d: .18 }); }
+    if (o) { floats.push({ x: o.x + (Math.random() - .5) * .5, y: o.y - (o.kind === 'dragon' ? 2.6 : 1.3), m: m.n + (m.crit ? '!' : ''), c: o.p ? '#ff8f80' : m.crit ? '#ffe05a' : '#fff', big: m.crit, at: now }); o.flash = now; stage?.fx('hit', { x: o.x, y: o.y, h: o.kind === 'dragon' ? 1.5 : .7, crit: m.crit, c: o.p ? '#ff9a80' : 0 }); }
   }
-  if (m.e === 'die') fx.push({ k: 'puff', x: m.x, y: m.y, at: now, d: .6, r: m.kind === 'dragon' ? 3 : .8 });
+  if (m.e === 'die') stage ? stage.fx('die', m) : fx.push({ k: 'puff', x: m.x, y: m.y, at: now, d: .6, r: m.kind === 'dragon' ? 3 : .8 });
   if (m.e === 'fx') {
-    fx.push({ d: .55, ...m, at: now, to: o });
-    if (m.k === 'step') { if (o) { o.x = m.x; o.y = m.y; } if (m.id === me?.id) pos = { x: m.x, y: m.y }; }
+    if (stage) { stage.fx(m.k, m); const by = ents.get(m.by); if (by) { by.swing = 1; by.aim = { o: m, at: now }; } if (m.k === 'breath') for (const e of ents.values()) if (e.kind === 'dragon') e.breath = now + .7; }
+    if (!stage || ON_GROUND.has(m.k)) fx.push({ d: .55, ...m, at: now, to: o });
+    if (m.k === 'step') { if (o) { o.x = m.x; o.y = m.y; o.dash = 1.2; } if (m.id === me?.id) pos = { x: m.x, y: m.y }; }
   }
-  if (m.e === 'warn') { fx.push({ ...m, shape: m.k, k: 'warn', at: now, by: o }); if (Math.hypot(m.x - pos?.x, m.y - pos?.y) < m.len + 1 && me.lvl < 6) note(coarse() ? 'Dotted line: press Step to dodge' : 'Dotted line: Shift to dodge'); }
+  if (m.e === 'warn') { fx.push({ ...m, shape: m.k, k: 'warn', at: now, by: o }); if (o) { o.wind = now + m.d; o.aim = { o: { x: m.x + Math.cos(m.a) * 9, y: m.y + Math.sin(m.a) * 9 }, at: now + m.d - .5 }; } if (Math.hypot(m.x - pos?.x, m.y - pos?.y) < m.len + 1 && me.lvl < 6) note(coarse() ? 'Dotted line: press Step to dodge' : 'Dotted line: Shift to dodge'); }
   if (m.e === 'story') storyEvent(m);
   if (m.e === 'xp' && pos) floats.push({ x: pos.x, y: pos.y - 1.8, m: `+${m.n} XP`, c: '#c4ec86', at: now });
-  if (m.e === 'lvl') { if (o) fx.push({ k: 'level', x: o.x, y: o.y, to: o, at: now, d: 1.4 }); if (m.id === me?.id) note(`Level ${m.lvl}!`, 'r3'); }
+  if (m.e === 'lvl') { if (o) stage ? stage.fx('level', o) : fx.push({ k: 'level', x: o.x, y: o.y, to: o, at: now, d: 1.4 }); if (m.id === me?.id) note(`Level ${m.lvl}! 2 points to place`, 'r3'); }
   if (m.e === 'note') note(m.m, m.k);
   if (m.e === 'sys') logLine(m.m);
   if (m.e === 'chat') { logLine(m.m, m.from); says.set(m.id, { m: m.m, at: now }); }
 }
+const ON_GROUND = new Set(['brace', 'pin', 'ward', 'cleave']); // still drawn as flat shapes over the 3D view
 const note = (m, k = '') => { const p = make('p', { textContent: m, className: k }); $('#notes').append(p); while ($('#notes').children.length > 3) $('#notes').firstChild.remove(); setTimeout(() => p.remove(), 3600); };
 function logLine(m, from) { const p = make('p', from ? {} : { className: 'sys' }); if (from) p.append(make('b', { textContent: from + ': ' })); p.append(m); $('#log').append(p); while ($('#log').children.length > 8) $('#log').firstChild.remove(); }
 
@@ -92,7 +96,7 @@ addEventListener('keydown', e => {
   if (!playing || typing()) return;
   if (DIR[e.code]) { keys.add(e.code); walkTo = null; chase = false; e.preventDefault(); return; }
   if (e.repeat) return;
-  const f = { Space: attack, Digit1: () => useSkill(0), Digit2: () => useSkill(1), KeyQ: () => send({ t: 'potion' }), Digit3: () => send({ t: 'react' }), ShiftLeft: () => send({ t: 'step' }), ShiftRight: () => send({ t: 'step' }), KeyJ: () => open('journal'), Tab: nextTarget, KeyB: () => open('bag'), KeyE: talk, Enter: toggleChat }[e.code];
+  const f = { Space: attack, Digit1: () => useSkill(0), Digit2: () => useSkill(1), KeyQ: () => send({ t: 'potion' }), Digit3: () => send({ t: 'react' }), ShiftLeft: () => send({ t: 'step' }), ShiftRight: () => send({ t: 'step' }), KeyJ: () => open('journal'), Tab: nextTarget, KeyB: () => open('bag'), KeyC: () => open('hero'), KeyE: talk, Enter: toggleChat }[e.code];
   if (f) { e.preventDefault(); f(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -107,7 +111,10 @@ const useSkill = n => send({ t: 'skill', n });
 const view = $('#view'), g = view.getContext('2d');
 let S = 56, dpr = 1, cam = { x: 60, y: 62 };
 const focus = { x: .5, y: .5 }; // where on the screen the hero stands, as a fraction
-const toWorld = e => ({ x: cam.x + (e.clientX - innerWidth * focus.x) / S, y: cam.y + (e.clientY - innerHeight * focus.y) / S });
+const stage = createStage($('#stage'), world, { quality: (location.search.match(/quality=(high|low|least)/) || [])[1] }); // null when the device has no 3D: the drawn view takes over
+if (stage) window.__stage = stage; else $('#stage').remove();
+const toWorld = e => stage ? stage.pick(e.clientX, e.clientY) : ({ x: cam.x + (e.clientX - innerWidth * focus.x) / S, y: cam.y + (e.clientY - innerHeight * focus.y) / S });
+const toScreen = (x, y, h = 0) => stage ? stage.project(x, y, h) : [(x - cam.x) * S + innerWidth * focus.x, (y - h - cam.y) * S + innerHeight * focus.y];
 
 // ---- large touch screens: unfolded iPhone Duo, other foldables, tablets ----
 // spread: '' (phone or desktop), 'wide' (fold runs top to bottom) or 'tall' (fold runs side to side).
@@ -143,9 +150,10 @@ function endStick() { stick = null; $('#stick').hidden = true; }
 view.addEventListener('pointerdown', e => {
   if (!playing || !pos) return;
   document.activeElement?.blur(); const w = toWorld(e);
-  const hit = mobs().map(m => [m, Math.hypot(m.x - w.x, m.y - (m.kind === 'dragon' ? 1.4 : .45) - w.y)]).filter(([m, d]) => d < (m.kind === 'dragon' ? 2 : .85)).sort((a, b) => a[1] - b[1])[0];
+  const off = (o, h) => { const [x, y] = toScreen(o.x, o.y, h); return Math.hypot(x - e.clientX, y - e.clientY) / S; };
+  const hit = mobs().map(m => [m, off(m, m.kind === 'dragon' ? 1.4 : .45)]).filter(([m, d]) => d < (m.kind === 'dragon' ? 2 : .85)).sort((a, b) => a[1] - b[1])[0];
   if (hit) return target(hit[0]);
-  const npc = NPCS.find(n => Math.hypot(n.x - w.x, n.y - .6 - w.y) < .9);
+  const npc = NPCS.find(n => off(n, .7) < .9);
   if (npc && far(npc) < 3.4) { const s = spotNear(3.4); return s?.at === npc.id ? useSpot(s) : open(npc.id); }
   if (!stick && inStickZone(e)) stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, w };
   else if (!held) { chase = false; held = e; walkTo = w; }
@@ -178,7 +186,8 @@ function size() {
   layout();
   dpr = Math.min(2, devicePixelRatio || 1); view.width = innerWidth * dpr; view.height = innerHeight * dpr;
   const across = spread ? 11.5 : 9.5; // a bigger screen shows more of the island, not just bigger tiles
-  S = Math.max(38, Math.min(72, Math.min(innerWidth, innerHeight) / across));
+  S = Math.max(38, Math.min(72, Math.min(innerWidth, innerHeight) / across)) * (stage ? 1.12 : 1);
+  stage?.size(innerWidth, innerHeight, S);
 }
 addEventListener('resize', size); size();
 // Keep the chat box above the on-screen keyboard.
@@ -199,17 +208,27 @@ function frame(ms) {
     if (l) { const v = SPEED * (me.swift - (ms - meAt) / 1000 > 0 ? 1.6 : 1) * dt / l; const ok = step(world, pos, x * v, y * v); stuck = ok ? 0 : stuck + dt; if (stuck > .4) { walkTo = null; stuck = 0; } }
     const err = Math.hypot(self.tx - pos.x, self.ty - pos.y), pull = err > 3 ? 1 : l ? Math.min(1, dt * 2.5) : Math.min(1, dt * 7);
     pos.x += (self.tx - pos.x) * pull; pos.y += (self.ty - pos.y) * pull;
-    self.moving = !!l; if (x) self.face = Math.sign(x); self.x = pos.x; self.y = pos.y;
-    cam.x += (pos.x - cam.x) * Math.min(1, dt * 9); cam.y += (pos.y - .5 - cam.y) * Math.min(1, dt * 9);
+    self.moving = !!l; if (x) self.face = Math.sign(x); self.fast = me.swift - (ms - meAt) / 1000 > 0; self.x = pos.x; self.y = pos.y;
+    cam.x += (pos.x - cam.x) * Math.min(1, dt * 9); cam.y += (pos.y - (stage ? 0 : .5) - cam.y) * Math.min(1, dt * 9);
     if (Math.hypot(pos.x - cam.x, pos.y - cam.y) > 12) cam = { ...pos };
   } else if (!playing) { // lakeshore, behind the title
     const [cx, cy, ax, bx, y] = spread === 'wide' ? [52, 58, 46, 49.6, 60.7] : spread === 'tall' ? [46.5, 62, 44.6, 48.4, 60.6] : [43, 58, 38.6, 47.6, 58.8];
     cam.x = cx + Math.sin(t * .1) * .4; cam.y = cy; demo2.x = ax; demo.x = bx; demo.y = demo2.y = y; }
   for (const e of ents.values()) {
-    e.swing = Math.max(0, e.swing - dt * 5);
+    e.swing = Math.max(0, e.swing - dt * 5); e.dash = Math.max(0, (e.dash || 0) - dt * 4);
     if (e === self) continue;
     const dx = e.tx - e.x, dy = e.ty - e.y; e.x += dx * Math.min(1, dt * 11); e.y += dy * Math.min(1, dt * 11);
     if (e.kind) e.moving = Math.hypot(dx, dy) > .04;
+  }
+  if (stage) {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, view.width, view.height);
+    if (!playing || !me) return; // the title painting covers everything
+    stage.frame({ t, dt, cam, focus, ents, me, pos, dark: darkness(), story: storyView(t) });
+    const ellipse = (x, y, r, c, w) => ground(x, y, () => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); });
+    if (walkTo && !held) ellipse(walkTo.x, walkTo.y, .25 + Math.sin(t * 6) * .04, '#fff9', .05);
+    const foe = ents.get(me.foe); if (foe) ellipse(foe.x, foe.y, foe.kind === 'dragon' ? 2.1 : .62, '#ff7a5c', .07);
+    effects(t); if (pos) { labels(t); minimap(); cooldowns(ms); }
+    return;
   }
   const W = innerWidth / S / 2, H = innerHeight / S / 2;
   const x0 = cam.x - W * 2 * focus.x, x1 = x0 + W * 2, y0 = cam.y - H * 2 * focus.y, y1 = y0 + H * 2, k = S * dpr;
@@ -230,6 +249,18 @@ function frame(ms) {
   daylight(x0, y0, x1, y1);
   effects(t);
   if (playing && me && pos) { labels(t); minimap(); cooldowns(ms); }
+}
+// Draw flat on the ground near a point (x, y), using map coordinates.
+function ground(x, y, f) {
+  if (!stage) return f(); const [a, b] = toScreen(x, y), [c, d] = toScreen(x + .5, y), [e, h] = toScreen(x, y + .5), i = (c - a) * 2 * dpr, j = (d - b) * 2 * dpr, k = (e - a) * 2 * dpr, l = (h - b) * 2 * dpr;
+  g.setTransform(i, j, k, l, a * dpr - i * x - k * y, b * dpr - j * x - l * y); f();
+}
+// Draw upright, facing the viewer, at height h above a point. The point becomes 0, 0.
+function upright(x, y, h, f) { const [a, b] = toScreen(x, y, h), k = S * dpr; g.save(); g.setTransform(k, 0, 0, k, a * dpr, b * dpr); f(); g.restore(); }
+function storyView() {
+  const s = me.story, f = s.flags, at = stepOf(s)?.id, D = SITES.ditch, P = SITES.pipe;
+  return { bridge: s.ch < 2 || (s.ch === 2 && s.step === 0 && far(SITES.race) > 14) ? null : bridge(f), rope: s.ch === 2 && s.step === 3, linn: linnHere() ? LINN : null, hurt: f.rope === 'seed', trail: s.ch === 1 && s.step >= 2 && f.slime === 'trail', mark: f.pipe === 'mark',
+    steam: [[60.5, 60.5, .8, at === 'back' ? 9 : 4], [D.x, D.y, .1, 5], [P.x + .6, P.y, .4, 4]] };
 }
 const FLAT = new Set(['ditch', 'chalk', 'ring']);
 const bridge = f => f.rope || 'open';
@@ -260,7 +291,7 @@ function effects(t) {
   const ball = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
   for (let i = fx.length - 1; i >= 0; i--) {
     const f = fx[i], k = (t - f.at) / f.d; if (k >= 1) { fx.splice(i, 1); continue; } if (k < 0) continue;
-    const o = 1 - k; g.globalAlpha = o;
+    const o = 1 - k; g.globalAlpha = o; if (stage) ground((f.to || f).x, (f.to || f).y, () => {});
     if (f.k === 'shot') { g.globalAlpha = 1; const X = f.x + (f.to.x - f.x) * k, Y = f.y + (f.to.y - .5 - f.y) * k; ball(X, Y, .12, f.c); ball(X - (f.to.x - f.x) * .06, Y - (f.to.y - f.y) * .06, .07, f.c); }
     if (f.k === 'warn') { // dotted edge: a dodge. It fills up as the hit gets close.
       if (f.by && !ents.has(f.by.id)) { g.globalAlpha = 1; fx.splice(i, 1); continue; }
@@ -284,22 +315,25 @@ function effects(t) {
     if (f.k === 'level') { ring(f.to.x, f.to.y, 1.5 * k, '#ffe05a', .14); for (let j = 0; j < 12; j++) ball(f.to.x + Math.cos(j * 2.4) * .7, f.to.y - k * 3 - (j % 4) * .2, .08, '#ffe05a'); }
     g.globalAlpha = 1;
   }
-  for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i], k = (t - f.at) / 1; if (k >= 1) { floats.splice(i, 1); continue; } g.globalAlpha = Math.min(1, 2.5 * (1 - k)); text(f.m, f.x, f.y - k * .9, f.c, f.big ? .52 : .38); g.globalAlpha = 1; }
+  for (let i = floats.length - 1; i >= 0; i--) { const f = floats[i], k = (t - f.at) / 1; if (k >= 1) { floats.splice(i, 1); continue; } g.globalAlpha = Math.min(1, 2.5 * (1 - k)); if (stage) upright(f.x, f.y + (f.h ?? 1.3), (f.h ?? 1.3) + .5 + k * .9, () => text(f.m, 0, 0, f.c, f.big ? .52 : .38)); else text(f.m, f.x, f.y - k * .9, f.c, f.big ? .52 : .38); g.globalAlpha = 1; }
 }
 function labels(t) {
+  const tag = (x, y, h, m, c, z) => upright(x, y, h, () => text(m, 0, 0, c, z)), up = stage ? .5 : 0, bob = Math.sin(t * 4) * .06;
   for (const n of NPCS) {
-    text(n.name, n.x, n.y - 1.6, '#ffe39a');
+    tag(n.x, n.y, 1.65 + up, n.name, '#ffe39a');
     const st = stepOf(me.story), hunt = n.id === 'elder' && me.hunts && !st && (!me.quest.on || me.quest.n >= questAt(me.quest.i).n);
-    if (hunt) text(me.quest.on ? '?' : '!', n.x, n.y - 2 + Math.sin(t * 4) * .06, '#ffe05a', .8);
+    if (hunt) tag(n.x, n.y, 2.05 + up + bob, me.quest.on ? '?' : '!', '#ffe05a', .8);
   }
-  for (const s of spots()) if (far(SITES[s.at]) < 14) text('!', SITES[s.at].x, SITES[s.at].y - (s.at === 'well' ? 2.6 : 2) + Math.sin(t * 4) * .06, '#ffe05a', .8);
-  if (linnHere()) text('Linn', LINN.x, LINN.y - 1.6, '#ffe39a');
+  for (const s of spots()) if (far(SITES[s.at]) < 14) tag(SITES[s.at].x, SITES[s.at].y, (s.at === 'well' ? 2.8 : 2) + up + bob, '!', '#ffe05a', .8);
+  if (linnHere()) tag(LINN.x, LINN.y, 1.65 + up, 'Linn', '#ffe39a');
   for (const e of ents.values()) {
-    const top = e.kind === 'dragon' ? 4.4 : e.p ? (e.cls === 'mage' ? 2.05 : 1.65) : 1.35;
-    if (e.p) text(`${e.name}  ${e.lvl}`, e.x, e.y - top, e.id === me.id ? '#fff' : '#a8e6ff');
-    else { const d = MOBS[e.kind].lvl - me.lvl; if (e.id === me.foe || far(e) < 6) text(`${MOBS[e.kind].name}  ${MOBS[e.kind].lvl}`, e.x, e.y - top, d > 3 ? '#ff8f80' : d < -3 ? '#c3cec1' : '#fff', .26); }
-    if (e.hp < e.max && !e.dead) { const w = e.kind === 'dragon' ? 3 : 1; g.fillStyle = '#0b2528'; g.fillRect(e.x - w / 2 - .03, e.y - top + .08, w + .06, .15); g.fillStyle = e.p ? '#8fbf4a' : '#d9463f'; g.fillRect(e.x - w / 2, e.y - top + .11, w * e.hp / e.max, .09); }
-    const s = says.get(e.id); if (s && t - s.at < 5) text(s.m.length > 42 ? s.m.slice(0, 40) + '…' : s.m, e.x, e.y - top - .45, '#fff');
+    const top = (e.kind === 'dragon' ? 4.4 : e.p ? (e.cls === 'mage' ? 2.05 : 1.65) : 1.2) + up;
+    upright(e.x, e.y, top, () => {
+      if (e.p) text(`${e.name}  ${e.lvl}`, 0, 0, e.id === me.id ? '#fff' : '#a8e6ff');
+      else { const d = MOBS[e.kind].lvl - me.lvl; if (e.id === me.foe || far(e) < 6) text(`${MOBS[e.kind].name}  ${MOBS[e.kind].lvl}`, 0, 0, d > 3 ? '#ff8f80' : d < -3 ? '#c3cec1' : '#fff', .26); }
+      if (e.hp < e.max && !e.dead) { const w = e.kind === 'dragon' ? 3 : 1; g.fillStyle = '#0b2528'; g.fillRect(-w / 2 - .03, .08, w + .06, .15); g.fillStyle = e.p ? '#8fbf4a' : '#d9463f'; g.fillRect(-w / 2, .11, w * e.hp / e.max, .09); }
+      const s = says.get(e.id); if (s && t - s.at < 5) text(s.m.length > 42 ? s.m.slice(0, 40) + '…' : s.m, 0, -.45, '#fff');
+    });
   }
 }
 const LINN = { x: 33.4, y: 46 };
@@ -333,6 +367,7 @@ function hud() {
   const q = questAt(me.quest.i), done = me.quest.n >= q.n, st = stepOf(me.story);
   setText($('#track'), st ? st.goal + (st.count ? `: ${me.story.n} of ${st.count}` : st.all ? `: ${me.story.seen.length} of ${st.spots.length}` : '') : !me.quest.on ? 'Act I is done. Maren has hunts for you' : done ? 'Done! Return to Elder Maren' : `${q.title}: ${me.quest.n} of ${q.n} ${MOBS[q.mob].plural}`);
   $('#fallen').hidden = !me.dead; if (me.dead) { chase = false; walkTo = null; }
+  const pts = $('[data-open=hero]'); pts.classList.toggle('ready', me.points > 0); setText(pts, me.points > 0 ? `Hero +${me.points}` : 'Hero');
   if ($('#panel').open) render();
 }
 function buildActions() {
@@ -431,6 +466,14 @@ const PANELS = {
       return make('section', { className: i > s.ch ? 'chapter later' : 'chapter' }, make('i', { textContent: c.n }), make('div', {}, make('h3', { textContent: i > s.ch ? 'Not yet told' : c.title }), make('small', { textContent: `${c.place}, ${c.xp} XP${i < s.ch ? ', finished' : ''}` }),
         ...mine[c.id].filter(k => f[k]).map(k => para(LOOK[k][f[k]])), ...(st ? [make('b', { textContent: st.goal })] : []))); }),
       para(s.ch > 2 ? 'Chapter 4 is still being written. Maren has hunts for you in the meantime.' : 'Follow the yellow dot on the map to the next step.', 'fine')], true]; },
+  hero: () => { portrait?.set(me.cls, me.form, me.look); setTimeout(() => portrait?.start()); const pct = n => Math.round(n * 100) + '%';
+    return ['Hero', [...(portrait ? [portrait.canvas] : []), para(`${me.name}, level ${me.lvl} ${CLASSES[me.cls].name.toLowerCase()}`, 'who'),
+      make('dl', { className: 'stats' }, ...[['Health', me.maxhp], ['Mana', me.maxmp], ['Damage', me.dmg], ['Defence', me.def], ['Critical', pct(me.crit)], ['Skill power', pct(me.power)]].map(([k, v]) => make('div', {}, make('dt', { textContent: k }), make('dd', { textContent: v })))),
+      para(me.points ? `You have ${me.points} ${me.points === 1 ? 'point' : 'points'} to place.` : me.lvl < 20 ? 'You get 2 points to place at every level.' : 'All points placed.', me.points ? 'points' : 'fine'),
+      ...Object.entries(ATTR).map(([k, a]) => { const n = me.attr[k] || 0, b = btn('+', { t: 'raise', k }, me.points > 0, !me.points || n >= ATTR_MAX); b.setAttribute('aria-label', `Raise ${a.name}`); b.classList.add('plus'); return make('div', { className: 'row attr' }, make('strong', { textContent: n }), make('div', {}, make('b', { textContent: a.name }), make('small', { textContent: `${a.blurb}. ${a.each} each` })), make('div', {}, b)); }),
+      ...(spent(me) ? [far(NPCS.find(n => n.id === 'elder')) < 3 ? btn(`Reset level points, ${respecCost(me)} gold`, { t: 'respec' }, false, me.gold < respecCost(me)) : para('Stand beside Elder Maren in town to reset your points for gold.', 'fine')] : []),
+      go('Change how you look', () => open('looks'))]]; },
+  looks: () => ['Your look', [...(portrait ? [portrait.canvas] : []), ...looks(draft ||= { ...me.form }, me.cls, () => portrait?.set(me.cls, draft, me.look)), go('Save this look', () => { send({ t: 'restyle', form: draft }); draft = null; open('hero'); }, 'go')]],
   bag: () => ['Bag', [
     make('p', { className: 'sum' }, ...[`${me.gold} gold`, `${me.dmg} damage`, `${me.def} defence`, `${me.bag.length} of 20 full`].map(m => make('span', { textContent: m }))),
     ...['weapon', 'armor', 'charm'].map(s => me.eq[s] ? itemRow(me.eq[s], make('span', { textContent: 'Worn', className: 'fine' })) : row(icon(s, '#4b7773'), `No ${s}`, '', 'Defeat monsters to find one')),
@@ -444,42 +487,69 @@ const PANELS = {
     ...(!me.quest.on ? [btn('Accept quest', { t: 'quest' }, true)] : done ? [btn('Collect reward', { t: 'quest' }, true)] : [])]]; },
   wardrobe: () => ['Wardrobe', [picture('loom', 'A heron cloak and a fox beside a loom'), para(`You have ${me.embers} embers.`), para(solo ? 'Looks only: nothing here makes you stronger. These are free test embers, and no real money is involved.' : 'Looks only: nothing here makes you stronger.', 'fine'),
     ...Object.entries(COSMETICS).map(([id, c]) => { const own = me.owned.includes(id), on = me.look[c.slot] === id; return row(icon(c.slot, c.color), c.name, '', own ? on ? 'Wearing now' : 'Owned' : c.earned || `${c.price} embers`, c.earned && !own ? make('span', { className: 'fine', textContent: 'Earn it' }) : btn(own ? on ? 'Take off' : 'Wear' : 'Get', { t: 'cosmetic', id }, !own, !own && me.embers < c.price)); })]],
-  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('A dotted shape on the ground means a heavy hit is coming. Step moves you out of it. At level 4 you also unlock a class reaction.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Shift sidestep, 3 class reaction, Tab next target, E talk, J journal, B bag, Enter chat.', 'fine')]],
+  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('A dotted shape on the ground means a heavy hit is coming. Step moves you out of it. At level 4 you also unlock a class reaction.'), para('Every level gives you 2 points to place in the Hero panel. Stand beside Elder Maren and open Hero to reset them for gold.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Shift sidestep, 3 class reaction, Tab next target, E talk, J journal, C hero, B bag, Enter chat.', 'fine')]],
 };
+const go = (l, f, cls = '') => { const b = make('button', { type: 'button', textContent: l, className: cls }); b.onclick = f; return b; };
+// ---- looks: shared by the creator and the Hero panel ----
+let draft = null;
+const HATS = { warrior: 'Helm', ranger: 'Hood', mage: 'Hat' };
+function looks(f, cls, changed) {
+  const chips = { build: ['Slim', 'Medium', 'Broad'], hair: ['None', 'Short', 'Swept', 'Long', 'Bun', 'Curls', 'Braid'], beard: ['None', 'Short', 'Full', 'Braided'], hat: ['Off', 'On'] }, colours = { skin: SKIN, tint: TINT, dye: DYES };
+  return [['build', 'Build'], ['skin', 'Skin'], ['hair', 'Hair'], ['tint', 'Hair colour'], ['beard', 'Beard'], ['dye', 'Clothes'], ['hat', HATS[cls]]].map(([k, name]) => {
+    const list = make('div', { className: colours[k] ? 'swatches' : 'chips' }); list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', name);
+    const mark = () => [...list.children].forEach((b, i) => b.setAttribute('aria-checked', f[k] === i));
+    (colours[k] || chips[k]).forEach((v, i) => { const b = make('button', { type: 'button' }); b.setAttribute('role', 'radio'); if (colours[k]) { b.style.setProperty('--c', v || { warrior: '#8f3a2c', ranger: '#5d7038', mage: '#33567f' }[cls]); b.setAttribute('aria-label', `${name} ${i + 1}`); } else b.textContent = v;
+      b.onclick = () => { f[k] = i; if ((k === 'hair' || k === 'tint') && f.hat) { f.hat = 0; list.closest('.looks,#body')?.querySelectorAll('[data-k=hat] button').forEach((x, j) => x.setAttribute('aria-checked', !j)); } mark(); changed(); }; list.append(b); });
+    mark(); const r = make('div', { className: 'look' }, make('b', { textContent: name }), list); r.dataset.k = k; return r;
+  });
+}
 let shown = null, drawn = '';
-function open(k) { if (!me) return; shown = k; drawn = ''; keys.clear(); walkTo = null; if (!$('#panel').open) showPanel(); render(); }
+function open(k) { if (!me) return; if (k !== 'looks') draft = null; shown = k; drawn = ''; keys.clear(); walkTo = null; if (!$('#panel').open) showPanel(); render(); }
 // On a spread screen the panel takes one side of the fold and the game stays live on the other.
 function showPanel() { docked = !!spread; document.body.toggleAttribute('data-docked', docked); endStick(); docked ? $('#panel').show() : $('#panel').showModal(); }
 $('#panel').addEventListener('close', () => { if ($('#panel').open) return; docked = false; document.body.removeAttribute('data-docked'); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && docked) $('#panel').close(); });
 function render() {
-  const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.chest, me.eq, me.quest, me.story, me.hunts, me.lvl, me.embers, me.owned, me.look, me.dmg]);
+  const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.chest, me.eq, me.quest, me.story, me.hunts, me.lvl, me.embers, me.owned, me.look, me.dmg, me.maxhp, me.maxmp, me.def, me.attr, me.points, me.form, me.gold, far(NPCS.find(n => n.id === 'elder')) < 3]);
   if (sig === drawn) return; drawn = sig;
-  const [h, kids, paper] = PANELS[shown](); $('#panel').classList.toggle('paper', !!paper); $('#panel h2').textContent = h; $('#body').replaceChildren(...kids);
+  if (shown === 'looks' && $('#body .look')) return; // do not disturb a look being tried on
+  const y = $('#panel').scrollTop, same = $('#panel').dataset.shown === shown; $('#panel').dataset.shown = shown;
+  const [h, kids, paper] = PANELS[shown](); $('#panel').classList.toggle('paper', !!paper); $('#panel h2').textContent = h; $('#body').replaceChildren(...kids); $('#panel').scrollTop = same ? y : 0;
 }
 $('#shut').onclick = () => $('#panel').close();
 $('#panel').onclick = e => { if (!docked && e.target === $('#panel')) $('#panel').close(); };
 
 // ---- title screen ----
-let cls = 'warrior';
+let cls = 'warrior', form = cleanForm({});
+const portrait = createPortrait();
 const cards = Object.entries(CLASSES).map(([id, c]) => {
-  const cv = make('canvas', { width: 168, height: 168 }), x = cv.getContext('2d'); x.scale(76, 76); drawHero(x, { cls: id, x: 1.08, y: 2, face: 1 }, 0);
+  const cv = make('canvas', { width: 168, height: 168 }), x = cv.getContext('2d'); if (portrait) portrait.card(id, form, x, 168); else { x.scale(76, 76); drawHero(x, { cls: id, x: 1.08, y: 2, face: 1 }, 0); }
   const b = make('button', { type: 'button' }, cv, make('b', { textContent: c.name }), make('small', { textContent: c.blurb })); b.setAttribute('role', 'radio');
   b.onclick = () => { cls = id; pick(); }; b.dataset.id = id; return b;
 });
 const pick = () => cards.forEach(b => b.setAttribute('aria-checked', b.dataset.id === cls));
+// Second step: how the hero looks.
+function maker(on) {
+  $('#title').classList.toggle('making', on); $('#maker').hidden = !on; $('#brand').hidden = $('#join').hidden = on; if (!on) return;
+  $('#makename').textContent = $('#name').value.trim(); const show = () => portrait?.set(cls, form);
+  const fill = () => { $('#looks').replaceChildren(...looks(form, cls, show)); show(); }; fill();
+  if (portrait) { $('#mirror').append(portrait.canvas); portrait.start(); portrait.act(); }
+  $('#dice').onclick = () => { for (const [k, [n]] of Object.entries(FORM)) form[k] = Math.floor(Math.random() * n); fill(); portrait?.act(); }; $('#title').scrollTop = 0; $('#play').focus({ preventScroll: true });
+}
+$('#back').onclick = () => maker(false);
 $('#classes').append(...cards); pick();
 const saved = () => { const v = store.get(KEY); if (!v) return null; if (!solo) return { token: v }; try { return { profile: JSON.parse(v) }; } catch { return null; } };
-function showResume() { const s = saved(), b = $('#resume'); b.hidden = !s; b.disabled = false; if (s) b.textContent = s.profile ? `Continue as ${s.profile.name}, level ${s.profile.lvl}` : 'Continue with your saved hero'; b.className = s ? 'go' : 'quiet'; $('#play').className = s ? '' : 'go'; }
-const start = join => { $('#joinmsg').textContent = ''; $('#play').disabled = $('#resume').disabled = true; connect(join).catch(() => { $('#joinmsg').textContent = 'Could not start the game. Reload to try again.'; $('#play').disabled = false; }); };
+function showResume() { const s = saved(), b = $('#resume'); b.hidden = !s; b.disabled = false; if (s) b.textContent = s.profile ? `Continue as ${s.profile.name}, level ${s.profile.lvl}` : 'Continue with your saved hero'; b.className = s ? 'go' : 'quiet'; $('#next').className = s ? '' : 'go'; }
+const start = join => { $('#joinmsg').textContent = $('#makemsg').textContent = ''; $('#play').disabled = $('#resume').disabled = true; connect(join).catch(() => { $('#joinmsg').textContent = 'Could not start the game. Reload to try again.'; $('#play').disabled = false; }); };
 $('#join').onsubmit = e => {
   e.preventDefault(); const name = $('#name').value.trim().replace(/ +/g, ' ');
   if (!/^[A-Za-z][A-Za-z ]{1,14}$/.test(name)) { $('#joinmsg').textContent = 'Names are 2 to 15 letters.'; $('#name').focus(); return; }
-  start({ name, cls });
+  $('#joinmsg').textContent = ''; maker(true);
 };
+$('#play').onclick = () => start({ name: $('#name').value.trim().replace(/ +/g, ' '), cls, form });
 $('#resume').onclick = () => { const s = saved(); if (s) start(s); };
 showResume();
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ name: $('#name').value, cls, profile: playing && solo ? profile : null }));
-hot?.ready?.(d => { if (!d) return; if (d.name) $('#name').value = d.name; if (CLASSES[d.cls]) { cls = d.cls; pick(); } if (d.profile && solo) start({ profile: d.profile }); });
+hot?.snapshot?.(() => ({ name: $('#name').value, cls, form, profile: playing && solo ? profile : null }));
+hot?.ready?.(d => { if (!d) return; if (d.name) $('#name').value = d.name; if (CLASSES[d.cls]) { cls = d.cls; pick(); } form = cleanForm(d.form); if (d.profile && solo) start({ profile: d.profile }); });
 requestAnimationFrame(frame);

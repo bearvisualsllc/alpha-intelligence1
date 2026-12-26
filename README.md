@@ -24,7 +24,12 @@ Opening `public/` from any static host runs a solo version, with the same rules 
 | `public/shared/game.js` | The simulation. The server decides every outcome |
 | `public/shared/story.js` | The Drowned Bell: chapters, choices and what people say |
 | `server.js` | Web server, WebSockets, saves, ember ledger |
-| `public/client.js`, `public/art.js` | Controls, interface and drawing |
+| `public/client.js` | Controls and interface |
+| `public/stage.js` | The 3D view: camera, light, weather and effects, and the hero preview |
+| `public/actors.js` | Heroes, townsfolk, monsters and pets, with their looks and animations |
+| `public/land.js`, `public/paint.js` | Ground, trees and buildings, and the painted textures they use |
+| `public/art.js` | The drawn view, used when a device has no 3D hardware |
+| `public/lib/three.js` | three.js, bundled from `tools/three-entry.js` by `npm run build:three` |
 
 ## Story and design book
 
@@ -35,6 +40,12 @@ Choices are stored per hero, and only that player sees the results. The `journey
     sqlite3 data/game.db "select count(distinct player) from journey where step = 'rope.pull'"
 
 Not built yet: chapters 4 to 12, parties and revives, dungeons, raids, arena, Black Strand, legendary claims, guilds, crafting and the exchange. Until chapter 4 exists, Maren offers the older hunts after chapter 3.
+
+## Look, heroes and stats
+
+Everything in the 3D view is built in code, so there are no model files. It lowers its own quality when frames are slow. Add `?quality=high`, `low` or `least` to the address to fix one level.
+
+A hero's look (build, skin, hair, beard, clothes, headgear) is chosen before entering and can be changed for free in the Hero panel. Each level gives 2 points for Might, Vigor, Guard, Focus or Grace. The numbers are in `ATTR` in `rules.js`. Standing beside Elder Maren, a player can reset the points for gold. Points can't be bought.
 
 ## Screens
 

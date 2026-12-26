@@ -4,11 +4,20 @@
   "private": true,
   "description": "A small fantasy MMORPG for the browser",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "TEST_EMBERS=600 node --watch server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "build:three": "esbuild tools/three-entry.js --bundle --format=esm --minify --legal-comments=inline --outfile=public/lib/three.js"
   },
-  "dependencies": { "ws": "^8.18.0" }
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
 }

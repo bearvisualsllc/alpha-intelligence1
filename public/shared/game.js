@@ -2,18 +2,18 @@
 // clients send intentions, and every outcome is decided here.
 import { makeWorld, step, SPAWN, TOWN, LAIR, NPCS, SITES, N, zoneAt } from './world.js';
 import { CHAPTERS, stepOf, newStory } from './story.js';
-import { STEP, REACT_LEVEL, SPEED, MAX_LEVEL, BAG, POTION_PRICE, SIGHT, CLASSES, MOBS, COSMETICS, RARITY, GEAR, PREFIX, questAt, need, sellPrice, stats } from './rules.js';
+import { STEP, REACT_LEVEL, SPEED, MAX_LEVEL, BAG, POTION_PRICE, SIGHT, CLASSES, MOBS, COSMETICS, RARITY, GEAR, PREFIX, questAt, need, sellPrice, stats, ATTR, ATTR_MAX, unspent, spent, respecCost, cleanForm } from './rules.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const r2 = n => Math.round(n * 100) / 100;
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 
-export function newProfile(name, cls, embers = 0) {
-  return { name, cls, lvl: 1, xp: 0, gold: 20, pot: 3, x: SPAWN.x, y: SPAWN.y, hp: 9999, bag: [], eq: {},
+export function newProfile(name, cls, embers = 0, form) {
+  return { name, cls, form: cleanForm(form), attr: {}, lvl: 1, xp: 0, gold: 20, pot: 3, x: SPAWN.x, y: SPAWN.y, hp: 9999, bag: [], eq: {},
     quest: { i: 1, n: 0, on: false }, hunts: false, story: newStory(), chest: [], embers, owned: [], look: {}, nextItem: 1 };
 }
 // Heroes saved before the story existed keep everything, including their hunts.
-const upgrade = p => ({ ...p, hunts: p.hunts ?? true, story: p.story ?? newStory(), chest: p.chest ?? [] });
+const upgrade = p => ({ ...p, hunts: p.hunts ?? true, story: p.story ?? newStory(), chest: p.chest ?? [], attr: p.attr ?? {}, form: cleanForm(p.form) });
 
 // Distance from town where a monster may live. The gap keeps strong ones off new players in the meadow.
 const inBand = (m, d) => m.zone === 'meadow' ? d > TOWN.r + 3 && d < 23 : d > (m.lvl > 6 ? 35 : 31);
@@ -58,7 +58,7 @@ export class Game {
     this.sayAll({ e: 'sys', m: `${p.name} has left.` });
   }
   persist(p) {
-    for (const k of ['lvl', 'xp', 'gold', 'pot', 'x', 'y', 'hp', 'bag', 'eq', 'quest', 'hunts', 'story', 'chest', 'embers', 'owned', 'look', 'nextItem']) p.prof[k] = p[k];
+    for (const k of ['lvl', 'xp', 'gold', 'pot', 'x', 'y', 'hp', 'bag', 'eq', 'quest', 'hunts', 'story', 'chest', 'embers', 'owned', 'look', 'nextItem', 'attr', 'form']) p.prof[k] = p[k];
     this.save(p.prof);
   }
   sayAll(ev) { for (const p of this.players.values()) p.send({ t: 'ev', ...ev }); }
@@ -80,7 +80,8 @@ export class Game {
   // ---- combat ----
   hurtMob(p, m, n, k) {
     if (m.dead || (m.owner && m.owner !== p.id)) return;
-    const crit = this.rnd() < .1;
+    const s = stats(p), crit = this.rnd() < s.crit;
+    if (k === 'skill') n *= s.power;
     n = Math.max(1, Math.round(n * (.88 + this.rnd() * .24) * (crit ? 1.8 : 1)));
     m.hp -= n; m.hits.set(p.id, (m.hits.get(p.id) || 0) + n); m.foe ||= p.id;
     this.near(m, { e: 'hit', id: m.id, by: p.id, n, crit, k });
@@ -275,7 +276,7 @@ export class Game {
   snapshot(p) {
     const players = [], mobs = [];
     for (const o of this.players.values()) if (o === p || dist(o, p) < SIGHT)
-      players.push([o.id, r2(o.x), r2(o.y), Math.ceil(o.hp), stats(o).maxhp, o.lvl, o.name, o.cls, o.look, o.face, o.dx || o.dy ? 1 : 0, o.dead ? 1 : 0]);
+      players.push([o.id, r2(o.x), r2(o.y), Math.ceil(o.hp), stats(o).maxhp, o.lvl, o.name, o.cls, o.look, o.face, o.dx || o.dy ? 1 : 0, o.dead ? 1 : 0, Object.values(o.form).join('')]);
     for (const m of this.mobs.values()) if (!m.dead && dist(m, p) < SIGHT && (!m.owner || m.owner === p.id))
       mobs.push([m.id, r2(m.x), r2(m.y), Math.ceil(m.hp), m.kind, m.face, this.time < m.slow || this.time < m.pin ? 1 : 0]);
     p.send({ t: 'snap', players, mobs, online: this.players.size });
@@ -285,7 +286,7 @@ export class Game {
     const left = t => Math.max(0, r2(t - this.time));
     return { t: 'me', id: p.id, name: p.name, cls: p.cls, lvl: p.lvl, xp: p.xp, need: need(p.lvl), gold: p.gold, pot: p.pot,
       hp: Math.ceil(p.hp), mp: Math.floor(p.mp), ...stats(p), bag: p.bag, eq: p.eq, quest: p.quest, hunts: p.hunts, story: p.story, chest: p.chest, shield: this.time < p.shieldEnd ? Math.ceil(p.shield) : 0, embers: p.embers, owned: p.owned,
-      look: p.look, foe: p.foe, cds: [left(p.skill[0]), left(p.skill[1]), left(p.potCd), left(p.stepCd), left(p.reactCd)], swift: left(p.swift), dead: left(p.dead) };
+      look: p.look, form: p.form, attr: p.attr, points: unspent(p), foe: p.foe, cds: [left(p.skill[0]), left(p.skill[1]), left(p.potCd), left(p.stepCd), left(p.reactCd)], swift: left(p.swift), dead: left(p.dead) };
   }
 }
 
@@ -371,6 +372,17 @@ const ACTIONS = {
     }
     this.advance(p, c);
   },
+  raise(p, { k }) {
+    if (!has(ATTR, k) || unspent(p) < 1 || (p.attr[k] || 0) >= ATTR_MAX) return;
+    p.attr = { ...p.attr, [k]: (p.attr[k] || 0) + 1 }; this.persist(p);
+  },
+  respec(p) {
+    if (!spent(p) || !this.atNpc(p, 'elder')) return;
+    if (p.gold < respecCost(p)) return this.note(p, 'Not enough gold.');
+    p.gold -= respecCost(p); p.attr = {}; p.hp = Math.min(p.hp, stats(p).maxhp); this.persist(p);
+    this.note(p, 'Your points are yours to place again.', 'r2');
+  },
+  restyle(p, { form }) { p.form = cleanForm(form); this.persist(p); },
   unchest(p, { id }) {
     const i = p.chest.findIndex(o => o.id === id);
     if (i < 0) return;

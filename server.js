@@ -98,7 +98,7 @@ export async function startServer({ port = 8080, db = 'data/game.db', testEmbers
         if (!/^[A-Za-z][A-Za-z ]{1,14}$/.test(name)) return refuse('Names are 2 to 15 letters.');
         if (typeof msg.cls !== 'string' || !Object.hasOwn(CLASSES, msg.cls)) return refuse('Pick a class.');
         token = randomBytes(24).toString('base64url');
-        try { q.add.run(sha(token), name, JSON.stringify(newProfile(name, msg.cls, testEmbers))); }
+        try { q.add.run(sha(token), name, JSON.stringify(newProfile(name, msg.cls, testEmbers, msg.form))); }
         catch { return refuse('That name is taken.'); }
         row = q.byToken.get(sha(token));
       }
