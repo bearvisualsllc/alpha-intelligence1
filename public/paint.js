@@ -37,6 +37,7 @@ const GROUND = {
   path(g, r) { g.fillStyle = '#8d7350'; g.fillRect(0, 0, S, S); strokes(g, S, r, 800, ['#7a6243', '#9c825b', '#846b49', '#ab9068'], 70, 20, .2, 1.6, .35); strokes(g, S, r, 500, ['#66512f', '#b9a077'], 16, 4, .2, 2, .4);
     for (let i = 0; i < 90; i++) { const x = r() * S, y = r() * S, w = 5 + r() * 11; wrap(g, S, x, y, 30, () => { g.rotate(r() * 3); g.globalAlpha = .9; g.fillStyle = '#5c4830'; g.beginPath(); g.ellipse(2, 3, w, w * .7, 0, 0, TAU); g.fill(); g.fillStyle = ['#a3937a', '#8f8471', '#b5a68a'][Math.floor(r() * 3)]; g.beginPath(); g.ellipse(0, 0, w, w * .7, 0, 0, TAU); g.fill(); g.globalAlpha = .5; g.fillStyle = '#d6cbb2'; g.beginPath(); g.ellipse(-w * .2, -w * .22, w * .5, w * .25, 0, 0, TAU); g.fill(); }); } g.globalAlpha = 1; },
   plaza(g, r) { g.fillStyle = '#5d5a50'; g.fillRect(0, 0, S, S); stones(g, S, r, 8, ['#8b8779', '#7d7a6e', '#979182', '#857f70', '#a0957f'], '#c4bba3', '#45423c', -4, .26); strokes(g, S, r, 260, ['#5f6b43', '#4c5a3b'], 10, 5, 0, 6, .4); },
+  black(g, r) { g.fillStyle = '#33323d'; g.fillRect(0, 0, S, S); strokes(g, S, r, 700, ['#2a2933', '#403f4b', '#383642', '#4a4854'], 90, 14, .15, .6, .35); strokes(g, S, r, 700, ['#24232c', '#575564', '#6b6a78'], 6, 4, 0, 6, .5); strokes(g, S, r, 90, ['#9fd3da', '#c9e6e6'], 4, 3, 0, 6, .7); },
 };
 export const LAYERS = Object.keys(GROUND);
 export function groundPixels() { // every ground layer, one after another

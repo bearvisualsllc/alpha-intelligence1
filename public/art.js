@@ -14,6 +14,7 @@ const LAYERS = [ // [tiles it covers, radius, two shades]
   [t => t === T.HEATHER, .85, ['#8f6f9c', '#7a7a62']],
   [t => t === T.RUIN, .85, ['#7f9a86', '#6d8b7d']],
   [t => t === T.ASH, .85, ['#6b4a4c', '#573c42']],
+  [t => t === T.BLACK, .85, ['#3d3b48', '#34323e']],
   [t => t === T.PATH, .76, ['#cfae7c', '#c6a472']],
   [t => t === T.PLAZA, .8, ['#c9c1ad', '#c9c1ad']],
 ];
@@ -124,9 +125,21 @@ const PROPS = {
   },
 };
 const SIZE = { marker: [1.4, 2], ditch: [3.4, 1.6], chalk: [3, 1.6], pipe: [2.6, 1.8], post: [1, 1.8], oak: [3, 3], pine: [2.4, 3.2], pillar: [1.6, 2.8], house: [5, 4.4], well: [2.2, 2.6], lamp: [1.6, 2.7], dead: [1.6, 2.4] };
+// Places beyond the town, as [width, height, colour, shape]. Shapes: b building, r roofed building, s small thing, w wooden frame.
+const PLAIN = { mill: [4.6, 3.4, '#dfd0ae', 'r'], tower: [2, 3.6, '#a7a89b', 'r'], kiln: [2.4, 1.7, '#a5674c', 'b'], belfry: [4, 6, '#8f9d93', 'r'], shell: [3.8, 1.8, '#8d9b90', 'b'], hulk: [4.6, 1.9, '#6f5643', 'b'], bell: [1, 1.6, '#e4b455', 'w'], stall: [1.7, 1.7, '#b5522f', 'w'], crates: [1.1, .8, '#b8936f', 's'], barrel: [.5, .7, '#a9805c', 's'], boat: [2.2, .6, '#8f6b4e', 's'],
+  dam: [3.4, 1.2, '#86664c', 's'], brace: [.9, 1.3, '#b8936f', 'w'], gate: [1, 1.5, '#b98f3e', 'w'], kite: [1.2, 2.2, '#c9603a', 'w'], cover: [2, 1, '#a5985c', 's'], grate: [1.4, .3, '#4c5a52', 's'], shutter: [.7, 1.9, '#ffd58a', 'w'], hatch: [1.1, .6, '#8d7443', 's'], winch: [1, .9, '#d9c391', 'w'], needle: [.8, 2.4, '#3a3b47', 'n'], rib: [1.4, 1, '#cfc6ae', 'n'],
+  sack: [.6, .5, '#d9c7a0', 's'], ribbon: [.7, .9, '#d0603a', 'w'], brass: [.6, .3, '#c99c44', 's'], stone: [.6, .8, '#9aa69a', 's'], cap: [.7, .3, '#ff7a33', 's'], roll: [.6, .4, '#efe3c4', 's'], glass: [.5, .8, '#bfe6ea', 'n'] };
+for (const [k, [w, h, c, s]] of Object.entries(PLAIN)) { SIZE[k] = [w + 1.4, h + 1.6]; PROPS[k] = g => {
+  shade(g, .1, .03, w * .6); const dark = '#0b252844';
+  if (s === 'n') { poly(g, c, -w / 2, .05, -w * .1, -h, w * .15, -h * .55, w / 2, .05); poly(g, '#ffffff22', -w / 2, .05, -w * .1, -h, -w * .05, .05); return; }
+  if (s === 'w') { line(g, '#8a6a4c', .1, -w * .4, 0, -w * .4, -h); line(g, '#8a6a4c', .1, w * .4, 0, w * .4, -h); g.fillStyle = c; g.beginPath(); g.roundRect(-w / 2, -h, w, h * .42, .08); g.fill(); return; }
+  g.fillStyle = c; g.beginPath(); g.roundRect(-w / 2, -h, w, h, s === 's' ? h * .3 : .12); g.fill(); g.fillStyle = dark; g.fillRect(w * .18, -h * .98, w * .3, h * .96);
+  if (s === 'r') { poly(g, '#6d4c40', -w / 2 - .3, -h, 0, -h - .9, w / 2 + .3, -h); g.fillStyle = '#ffe39a'; g.fillRect(-w * .3, -h * .6, .4, .45); }
+  if (k === 'shell') for (let i = 0; i < 4; i++) poly(g, '#7f9a86', -w / 2 + i * .95, -h - .01, -w / 2 + i * .95 + .4, -h + .5, -w / 2 + i * .95 + .8, -h - .01);
+}; }
 export function drawProp(g, p) {
   const v = p.v ?? Math.floor(hash(Math.floor(p.x), Math.floor(p.y), 60) * 3), [w, h] = SIZE[p.k] || [1.6, 1.5];
-  const c = sprite(p.k + v, w, h, g => PROPS[p.k](g, v)), y = p.k === 'house' ? p.y : p.y + .25;
+  const c = sprite(p.k + v, w, h, g => PROPS[p.k](g, v)), y = p.k === 'house' || p.big ? p.y : p.y + .25;
   g.drawImage(c, p.x - w / 2, y - h + .5, w, h);
 }
 
@@ -152,7 +165,7 @@ export const drop = (g, x, y, s) => el(g, x, y, .13 * s, .07 * s, '#5fb3ad');
 // ---- characters ----
 const CLOAK = { linn: '#5a7a78', warrior: '#b5413a', ranger: '#4f7d3a', mage: '#3d63a8', elder: '#6d4b86', trader: '#c08a35' };
 export function drawHero(g, o, t) {
-  const cls = o.cls, col = COSMETICS[o.look?.cloak]?.color || CLOAK[cls];
+  const cls = o.cls, col = COSMETICS[o.look?.cloak]?.color || o.dye || CLOAK[cls] || '#6fc9bb';
   g.save(); g.translate(o.x, o.y);
   if (o.look?.aura) for (let i = 0; i < 7; i++) {
     const c = COSMETICS[o.look.aura].color, k = (t * .5 + i / 7) % 1, a = i * 2.4 + t;
@@ -174,7 +187,7 @@ export function drawHero(g, o, t) {
   const robe = cls === 'mage' || cls === 'elder';
   g.fillStyle = col; g.beginPath(); g.moveTo(-.16, -.85); g.quadraticCurveTo(-.48, -.5, -.42 - w * .05, robe ? -.02 : -.12); g.quadraticCurveTo(0, .06, .3, robe ? -.02 : -.14); g.quadraticCurveTo(.34, -.5, .16, -.85); g.fill();
   g.fillStyle = '#00000026'; g.beginPath(); g.moveTo(.02, -.85); g.quadraticCurveTo(.1, -.4, .02, 0); g.lineTo(.3, -.08); g.quadraticCurveTo(.34, -.5, .16, -.85); g.fill();
-  const body = { warrior: '#9fb0b6', ranger: '#8a6a45', mage: '#e8dfc8', elder: '#e8dfc8', trader: '#f3efdf', linn: '#d9c7a0' }[cls];
+  const body = { warrior: '#9fb0b6', ranger: '#8a6a45', mage: '#e8dfc8', elder: '#e8dfc8', trader: '#f3efdf', linn: '#d9c7a0' }[cls] || '#a8f0e0';
   g.fillStyle = body; g.beginPath(); g.roundRect(-.12, -.8, .34, .55, .1); g.fill(); g.fillStyle = '#4a3428'; g.fillRect(-.12, -.44, .34, .08);
   el(g, .04, -1.04, .25, .25, '#eec39a'); el(g, .12, -1.03, .028, .045, '#2b2320'); el(g, .22, -1.03, .022, .045, '#2b2320');
   if (cls === 'warrior') { g.fillStyle = '#9fb0b6'; g.beginPath(); g.arc(.02, -1.09, .29, Math.PI, 0); g.lineTo(.31, -1.02); g.lineTo(-.27, -.9); g.fill(); el(g, -.08, -1.25, .1, .06, '#dbe6e6'); poly(g, col, -.1, -1.36, -.4, -1.5, -.25, -1.2, 0, -1.33); }
@@ -194,12 +207,15 @@ export function drawHero(g, o, t) {
 }
 
 export function drawMob(g, m, t) {
-  g.save(); g.translate(m.x, m.y); g.scale(m.face, 1);
+  g.save(); g.translate(m.x, m.y); g.scale(m.face, 1); if (m.elite) g.scale(1.35, 1.35);
   const w = Math.sin(t * (m.moving ? 11 : 2.6) + m.seed), k = m.moving ? w : 0; MOB[m.kind](g, w, k, m.swing || 0, t);
   if (m.slow) { g.globalAlpha = .4; el(g, 0, -.3, .55, .5, '#bfeaff'); }
   g.restore();
 }
 const MOB = {
+  crab(g, w, k, a) { shade(g, 0, .04, .65); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) line(g, '#2f5560', .07, s * .3, -.25, s * (.6 + i * .06), -.42 + k * .06 * (i % 2 ? 1 : -1), s * (.7 + i * .08), .02); el(g, 0, -.35, .5, .28, '#4f7f86'); el(g, -.08, -.45, .3, .1, '#7fb0b2'); for (const s of [-1, 1]) { el(g, s * .55 + a * .15, -.5, .19, .15, '#4f7f86'); poly(g, '#d8b48a', s * .55, -.55, s * .8, -.75, s * .72, -.48); el(g, s * .12, -.62, .055, .06, '#123'); } },
+  spider(g, w, k, a) { shade(g, 0, .04, .7); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) line(g, '#23242f', .06, s * .1, -.5, s * (.45 + i * .1), -.95 + k * .07 * (i % 2 ? 1 : -1), s * (.6 + i * .13), .02); el(g, -.28, -.58, .34, .28, '#23242f'); for (let i = 0; i < 4; i++) poly(g, '#8fd0da', -.5 + i * .13, -.78, -.45 + i * .13, -1.15, -.38 + i * .13, -.78); el(g, .18 + a * .2, -.5, .2, .17, '#30323f'); for (let i = 0; i < 3; i++) el(g, .22 + a * .2 + i * .07, -.55 + (i % 2) * .06, .03, .03, '#ff6a4a'); },
+  hull(g, w, k, a) { shade(g, 0, .15, 2); for (const s of [-1, 1]) for (let i = 0; i < 3; i++) line(g, '#a5533a', .22, s * .7, -.8, s * (1.5 + i * .2), -1.5 + k * .1, s * (1.8 + i * .3), .05); g.fillStyle = '#6f5643'; g.beginPath(); g.moveTo(-2, -1.4); g.quadraticCurveTo(-1.6, -3.5, .4, -3.3); g.quadraticCurveTo(1.5, -2.8, 1.4, -1.3); g.fill(); for (let i = 0; i < 4; i++) line(g, '#8a6d54', .09, -1.7 + i * .8, -1.4, -1.2 + i * .65, -3.1); line(g, '#8a6d54', .16, -.4, -3, -.9, -4.6); poly(g, '#8d9a97', -.8, -4.4, .5, -3.9, -.5, -3.4); el(g, .7, -1, .85, .6, '#a5533a'); el(g, .8, -.8, .6, .3, '#e6c79a'); for (const s of [0, .5]) { line(g, '#6a3226', .09, .6 + s, -1.4, .65 + s, -1.9); el(g, .65 + s, -1.95, .12, .12, '#ffd15a'); el(g, .69 + s, -1.95, .05, .05, '#111'); } el(g, 1.7 + a * .4, -1.1, .5, .4, '#a5533a'); poly(g, '#e6c79a', 1.9 + a * .4, -1.4, 2.7 + a * .4, -1.5, 2 + a * .4, -1); },
   slime(g, w) { shade(g, .05, .03, .45); const s = .05 * w; g.fillStyle = '#3aa58e'; g.beginPath(); g.moveTo(-.42 - s, 0); g.bezierCurveTo(-.5, -.7 + s * 2, .5, -.7 + s * 2, .42 + s, 0); g.quadraticCurveTo(0, .12, -.42 - s, 0); g.fill(); el(g, -.12, -.36 + s, .16, .09, '#a5ecd0'); el(g, .1, -.22, .045, .07, '#123'); el(g, .27, -.22, .045, .07, '#123'); },
   boar(g, w, k, a) { shade(g, .05, .03, .6); g.translate(a * .25, 0); for (const [x, s] of [[-.3, 1], [-.12, -1], [.18, 1], [.34, -1]]) line(g, '#3e2a22', .11, x, -.2, x + k * s * .09, 0); el(g, 0, -.42, .55, .34, '#7a5240'); el(g, -.12, -.56, .36, .16, '#97694f'); for (let i = 0; i < 5; i++) poly(g, '#3e2a22', -.35 + i * .14, -.68, -.36 + i * .14, -.86, -.22 + i * .14, -.7); el(g, .45, -.38, .27, .23, '#8a5f4a'); el(g, .69, -.32, .1, .12, '#c98f78'); line(g, '#fff4e2', .06, .58, -.24, .74, -.3, .74, -.46); el(g, .48, -.46, .035, .04, '#1b1210'); poly(g, '#5a3a2d', .26, -.54, .3, -.76, .42, -.56); },
   wolf(g, w, k, a) { shade(g, .05, .03, .6); g.translate(a * .3, 0); line(g, '#4c5866', .17, -.45, -.5, -.78, -.42 + w * .08); for (const [x, s] of [[-.35, 1], [-.2, -1], [.2, 1], [.32, -1]]) line(g, '#4c5866', .1, x, -.35, x + k * s * .15, 0); el(g, 0, -.5, .5, .25, '#66758a'); el(g, -.05, -.6, .36, .12, '#8c9cb0'); el(g, .28, -.55, .24, .26, '#7c8b9f'); el(g, .48, -.72, .22, .19, '#66758a'); poly(g, '#66758a', .55, -.8, .86, -.66, .56, -.58); el(g, .85, -.67, .04, .04, '#111'); poly(g, '#4c5866', .32, -.82, .36, -1.08, .48, -.86); poly(g, '#66758a', .46, -.86, .54, -1.08, .6, -.82); el(g, .56, -.75, .03, .035, '#ffd64a'); },
@@ -221,8 +237,8 @@ const MOB = {
 };
 
 export function mapImage(w) {
-  const c = canvas(N, N), g = c.getContext('2d'), col = ['#1f7480', '#338f98', '#e3cf9a', '#7fa648', '#8f6f9c', '#7f9a86', '#6b4a4c', '#e6cf9f', '#efe9d8'];
+  const c = canvas(N, N), g = c.getContext('2d'), col = ['#1f7480', '#338f98', '#e3cf9a', '#7fa648', '#8f6f9c', '#7f9a86', '#6b4a4c', '#e6cf9f', '#efe9d8', '#3d3b48'];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { g.fillStyle = col[w.tile[y * N + x]]; g.fillRect(x, y, 1, 1); }
-  g.fillStyle = '#a04a3a'; for (const p of w.props) if (p.k === 'house') g.fillRect(p.x - 2, p.y - 3, 4, 3);
+  g.fillStyle = '#a04a3a'; for (const p of w.props) if (p.k === 'house') g.fillRect(p.x - 2, p.y - 3, 4, 3); else if (p.big) { g.fillStyle = p.k === 'shell' ? '#5f7168' : p.k === 'hulk' ? '#8a6d54' : '#a04a3a'; g.fillRect(p.x - 2, p.y - p.big, 4, p.big); }
   return c;
 }

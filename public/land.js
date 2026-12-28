@@ -1,8 +1,9 @@
 // The island in 3D: rolling painted ground, water, and scenery. Built once from the shared map, so what
 // you see always matches what the server lets you walk through.
 import * as THREE from './lib/three.js';
-import { N, T, TOWN, LAIR, hash, noise } from './shared/world.js';
+import { N, T, TOWN, LAIR, QUARTER, WRECK, hash, noise } from './shared/world.js';
 import { groundPixels, leafCluster, tiled, LAYERS } from './paint.js';
+import { places } from './places.js';
 const { Color, Vector3, Matrix4, Quaternion, Euler } = THREE, TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 export const WATER = -.2;
 const G = 2, V = N * G + 1; // two height samples per tile
@@ -12,11 +13,11 @@ export function buildHeights(w) {
   const t = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : w.tile[y * N + x], low = [-1.3, -.6, .0, .1];
   const dry = new Float32Array(N * N); // how far from water, 0 to 1
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let d = 6; for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) if (t(x + i, y + j) < 2) d = Math.min(d, Math.hypot(i, j)); dry[y * N + x] = d < 2 ? 0 : (d - 2) / 4; }
-  heights = new Float32Array(V * V);
+  heights = new Float32Array(V * V); const big = w.props.filter(p => p.big);
   for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
     const x = i / G, y = j / G; let s = 0, k = 0, dr = 0;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = Math.floor(x + a * .75), Y = Math.floor(y + b * .75), q = a || b ? 1 : 2; s += low[Math.min(3, t(X, Y))] * q; dr += (dry[clamp(Y, 0, N - 1) * N + clamp(X, 0, N - 1)] || 0) * q; k += q; }
-    const d = Math.hypot(x - TOWN.x, y - TOWN.y), ramp = clamp((d - 11) / 9) * clamp((Math.hypot(x - LAIR.x, y - LAIR.y) - 6) / 6) * dr / k;
+    const d = Math.hypot(x - TOWN.x, y - TOWN.y), ramp = clamp((d - 11) / 9) * clamp((Math.hypot(x - LAIR.x, y - LAIR.y) - 6) / 6) * dr / k * clamp((Math.hypot(x - QUARTER.x, y - QUARTER.y) - 24) / 8 + .12) * clamp((Math.hypot(x - WRECK.x, y - WRECK.y) - 6) / 6) * big.reduce((s, p) => Math.min(s, clamp((Math.hypot(x - p.x, y - p.y + p.big / 2) - 3) / 3)), 1); // level ground under buildings and in the drowned streets
     heights[j * V + i] = s / k + (noise(x / 12, y / 12, 71) * 2.1 + noise(x / 5, y / 5, 72) * .45 - .5) * ramp * ramp;
   }
   return heights;
@@ -60,35 +61,48 @@ export function ground(w) {
   all.setIndex(full); all.computeVertexNormals();
   const px = groundPixels(), layers = new THREE.DataArrayTexture(px.data, px.size, px.size, LAYERS.length);
   Object.assign(layers, { format: THREE.RGBAFormat, colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
-  const a = new Uint8Array(N * N * 4), b = new Uint8Array(N * N * 4), slot = { [T.GRASS]: [a, 0], [T.HEATHER]: [a, 1], [T.RUIN]: [a, 2], [T.ASH]: [a, 3], [T.SAND]: [b, 0], [T.SHALLOW]: [b, 0], [T.DEEP]: [b, 0], [T.PATH]: [b, 1], [T.PLAZA]: [b, 2] };
-  for (let i = 0; i < N * N; i++) { const [q, k] = slot[w.tile[i]]; q[i * 4 + k] = 255; b[i * 4 + 3] = 255; }
+  const a = new Uint8Array(N * N * 4), b = new Uint8Array(N * N * 4), slot = { [T.GRASS]: [a, 0], [T.HEATHER]: [a, 1], [T.RUIN]: [a, 2], [T.ASH]: [a, 3], [T.SAND]: [b, 0], [T.SHALLOW]: [b, 0], [T.DEEP]: [b, 0], [T.PATH]: [b, 1], [T.PLAZA]: [b, 2], [T.BLACK]: [b, 3] };
+  for (let i = 0; i < N * N; i++) { const [q, k] = slot[w.tile[i]]; q[i * 4 + k] = 255; }
   const wt = d => { const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
-  const mat = new THREE.MeshStandardMaterial({ roughness: .97 }), wa = wt(a), wb = wt(b);
+  const mat = new THREE.MeshStandardMaterial({ roughness: .97 }), wa = wt(a), wb = wt(b), shade = contact(w);
   mat.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { layers: { value: layers }, wa: { value: wa }, wb: { value: wb } });
+    Object.assign(s.uniforms, { layers: { value: layers }, wa: { value: wa }, wb: { value: wb }, shade: { value: shade }, uTime: U.uTime });
     s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;');
-    s.fragmentShader = 'varying vec3 vW; uniform mediump sampler2DArray layers; uniform sampler2D wa, wb;\n' + NOISE + s.fragmentShader.replace('#include <map_fragment>', `
+    s.fragmentShader = 'varying vec3 vW; uniform mediump sampler2DArray layers; uniform sampler2D wa, wb, shade; uniform float uTime;\n' + NOISE + s.fragmentShader.replace('#include <map_fragment>', `
       vec2 p = vW.xz, gx = dFdx(p), gy = dFdy(p);
       vec2 q = p + (vec2(nn(p*1.3), nn(p*1.3+9.)) - .5) * 1.1 + (vec2(nn(p*4.), nn(p*4.+5.)) - .5) * .35;
-      vec4 A = texture2D(wa, q/${N}.), B = texture2D(wb, q/${N}.); float w[7]; w[0]=A.r; w[1]=A.g; w[2]=A.b; w[3]=A.a; w[4]=B.r; w[5]=B.g; w[6]=B.b;
+      vec4 A = texture2D(wa, q/${N}.), B = texture2D(wb, q/${N}.); float w[8]; w[0]=A.r; w[1]=A.g; w[2]=A.b; w[3]=A.a; w[4]=B.r; w[5]=B.g; w[6]=B.b; w[7]=B.a;
       vec3 col = vec3(0.); float sum = 0.;
-      for (int i = 0; i < 7; i++) { if (w[i] < .02) continue; float k = i == 6 ? .27 : .21;
+      for (int i = 0; i < 8; i++) { if (w[i] < .02) continue; float k = i == 6 ? .27 : .21;
         vec3 c = textureGrad(layers, vec3(p*k, float(i)), gx*k, gy*k).rgb;
         if (i != 6) { vec2 r = mat2(.8,.6,-.6,.8)*p*k*.43; c = mix(c, textureGrad(layers, vec3(r, float(i)), gx*k*.43, gy*k*.43).rgb, .45); }
         float h = pow(w[i], 3.) * (.35 + dot(c, vec3(1.2))); col += c*h; sum += h; }
       col /= max(sum, .0001);
       float big = nn(p*.09)*.6 + nn(p*.27+3.)*.4; col *= mix(vec3(.74,.84,.86), vec3(1.2,1.12,.92), big);
       col = mix(col, col*vec3(.5,.62,.6), smoothstep(${(WATER + .16).toFixed(2)}, ${(WATER - .02).toFixed(2)}, vW.y));
+      col *= 1. - texture2D(shade, p/${N}.).r * .62;
+      col *= mix(1., .66, smoothstep(.5, .72, nn(p*.075 + vec2(uTime*.035, uTime*.016))*.7 + nn(p*.19 + vec2(uTime*.05, 0.))*.3));
+      if (vW.y < ${(WATER + .02).toFixed(2)}) { float ca = 1. - abs(nn(p*2.3 + uTime*.3) - nn(p*2.7 - uTime*.27 + 4.))*7.; col += vec3(.1,.15,.13) * max(0., ca) * smoothstep(-.9, ${WATER.toFixed(2)}, vW.y); }
       diffuseColor.rgb = col;`);
   };
   for (let cy = 0; cy < V - 1; cy += C) for (let cx = 0; cx < V - 1; cx += C) {
     const g = new THREE.BufferGeometry(), P = [], M = [], I = [], n = C + 1;
-    for (let j = cy; j <= cy + C; j++) for (let i = cx; i <= cx + C; i++) { const o = j * V + i; for (let k = 0; k < 3; k++) { P.push(pos[o * 3 + k]); M.push(all.attributes.normal.array[o * 3 + k]); } }
+    for (let j = cy; j <= cy + C; j++) for (let i = cx; i <= cx + C; i++) { const o = Math.min(j, V - 1) * V + Math.min(i, V - 1); for (let k = 0; k < 3; k++) { P.push(pos[o * 3 + k]); M.push(all.attributes.normal.array[o * 3 + k]); } }
     for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) { const o = j * n + i; I.push(o, o + n, o + 1, o + 1, o + n, o + n + 1); }
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(M, 3)); g.setIndex(I);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m);
   }
   return group;
+}
+// Soft shade where things meet the ground: painted once, costs nothing per frame.
+function contact(w) {
+  const K = 6, c = Object.assign(document.createElement('canvas'), { width: N * K, height: N * K }), g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.scale(K, K);
+  const spot = (x, y, r, a) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(255,0,0,${a})`); q.addColorStop(.45, `rgba(255,0,0,${a * .6})`); q.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  for (const p of w.props) {
+    if (p.k === 'house' || p.big) { const W = p.k === 'house' ? 4 : 4.4, D = p.big || 3; g.save(); g.filter = 'blur(5px)'; g.fillStyle = 'rgba(255,0,0,.95)'; g.fillRect(p.x - W / 2 - .3, p.y - D - .2, W + .6, D + .7); g.restore(); spot(p.x, p.y - D / 2, 4.6, .5); }
+    else if (p.k === 'oak' || p.k === 'pine') spot(p.x, p.y, 1.9, .7); else if (['rock', 'pillar', 'dead', 'needle', 'rib', 'well', 'stall', 'crates', 'barrel', 'dam', 'bell', 'winch', 'gate'].includes(p.k)) spot(p.x, p.y - .1, 1.15, .75);
+  }
+  const t = new THREE.CanvasTexture(c); t.flipY = false; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t;
 }
 export function water(sky) {
   const depth = new THREE.DataTexture(new Float32Array(heights), V, V, THREE.RedFormat, THREE.FloatType); depth.needsUpdate = true;
@@ -105,6 +119,7 @@ export function water(sky) {
         vec3 c = mix(vec3(.13,.34,.34), vec3(.03,.13,.17), smoothstep(.05, 1., dep));
         c = mix(c, uSky, .16 + .3*smoothstep(.45, .8, n1*.6+n2*.4));
         float foam = smoothstep(.62, .78, sin(dep*22. - uTime*1.1 + n2*3.)*.5+.5) * smoothstep(.3, .02, dep) + smoothstep(.05, .0, dep);
+        float gl = nn(p*5.5 + vec2(uTime*.9, uTime*.35)) * nn(p*6.7 - vec2(uTime*.6, uTime*.8)); c += (uSky*1.6 + .25) * smoothstep(.62, .82, gl) * smoothstep(.1, .5, dep);
         c = mix(c, vec3(.75,.82,.76), clamp(foam*.55, 0., .6)); diffuseColor.rgb = c; diffuseColor.a = clamp(.35 + dep*2.2, 0., .94);`)
       .replace('#include <normal_fragment_maps>', `vec2 e = vec2(nn(p*2.6+uTime*.35)-nn(p*2.6+vec2(.6,0.)+uTime*.35), nn(p*2.6+7.-uTime*.3)-nn(p*2.6+vec2(7.,7.6)-uTime*.3));
         normal = normalize(normal + (viewMatrix*vec4(e.x*.35, 0., e.y*.35, 0.)).xyz);`);
@@ -199,7 +214,9 @@ export function kits() {
   kit.tuft = [['#75863f', '#8b9547', '#66793a'], ['#a08f4c', '#b8a45a', '#8a8242'], ['#6f7f5a', '#7f8d62', '#5d7050']].map(c => [[blades(9, .34, .028, c, .35), blade]]);
   kit.flower = [['#f3e6c0', '#e9d4a0'], ['#dd7a4c', '#eda05a'], ['#a985b5', '#c7a3cc']].map(c => [[heads(5, .32, c), blade]]);
   kit.reed = [[[merge([blades(8, 1, .025, ['#8a8650', '#6f7a46', '#a5985c'], .14)]), blade]]];
-  return kit;
+  // The outer places use the same painted surfaces a little lighter, because they stand in more shade.
+  const pale = (kind, k) => scenery({ map: texture(tiled(kind), 1), color: new Color(k, k, k) });
+  return Object.assign(kit, places({ part, merge, rough, cyl, blades }, { stone, wood: pale('wood', 1.9), plaster, roof: pale('roof', 1.5), wall: pale('stone', 1.8), lit, blade }));
 }
 
 // ---- planting ----
@@ -207,8 +224,9 @@ export function plant(w, kit) {
   const group = new THREE.Group(), C = 24, bins = new Map(), m = new Matrix4(), q = new Quaternion(), e = new Euler(), v = new Vector3(), s = new Vector3();
   const put = (k, i, x, y, scale = 1, turn = 0, shadow = true) => { const key = `${k},${i},${Math.floor(x / C)},${Math.floor(y / C)}`; if (!bins.has(key)) bins.set(key, { k, i, shadow, list: [] }); bins.get(key).list.push(m.compose(v.set(x, H(x, y), y), q.setFromEuler(e.set(0, turn, 0)), s.setScalar(scale)).clone()); };
   for (const p of w.props) {
-    const X = Math.floor(p.x), Y = Math.floor(p.y), n = kit[p.k].length, i = (p.k === 'house' ? p.v : Math.floor(hash(X, Y, 60) * 3)) % n, tree = ['oak', 'pine', 'dead', 'rock', 'pillar'].includes(p.k);
+    const X = Math.floor(p.x), Y = Math.floor(p.y), n = kit[p.k].length, i = (p.v !== undefined ? p.v : Math.floor(hash(X, Y, 60) * 3)) % n, tree = ['oak', 'pine', 'dead', 'rock', 'pillar', 'needle', 'rib'].includes(p.k);
     if (p.k === 'house') put('house', i, p.x, p.y - 1.45, 1, 0);
+    else if (p.big) put(p.k, i, p.x, p.y - p.big / 2);
     else put(p.k, i, p.x, p.y, tree ? .85 + hash(X, Y, 61) * .4 : 1, tree ? hash(X, Y, 62) * TAU : 0);
   }
   const tile = (x, y) => x < 0 || y < 0 || x >= N || y >= N ? 0 : w.tile[Math.floor(y) * N + Math.floor(x)];

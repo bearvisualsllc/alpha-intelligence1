@@ -1,0 +1,21 @@
+// Work the islanders offer besides the story. Adding a quest means adding data here.
+// kill: defeat n of a monster. find: pick up or see to n of the things in world.nodes[find].
+// Each is done once, never needs a purchase, and pays XP, gold and sometimes a look that cannot be bought.
+export const SIDE = {
+  snouts: { by: 'miller', lvl: 3, title: 'Sacks and snouts', kill: 'boar', n: 5, xp: 170, gold: 30, text: 'Boars have learned what a flour sack is. Thin them out before they teach their young.', done: 'Quiet nights. I’d forgotten the wheel makes a sound.' },
+  sacks: { by: 'miller', lvl: 4, title: 'What fell off the cart', find: 'sack', verb: 'Pick up the sack', n: 6, xp: 230, gold: 35, text: 'Half a load went off the back between here and the lake. Tuskwood has it now. I’d like it back.', done: 'Damp, but it’ll bake. Somebody’s eating because of you.' },
+  ribbons: { by: 'wren', lvl: 5, title: 'Torn kites', find: 'ribbon', verb: 'Untangle the ribbon', n: 5, xp: 320, gold: 40, text: 'The gale took five signal kites. Without them nobody on the moor knows which way the steam will blow.', done: 'This one was my first. I was sure the sea had it.' },
+  howls: { by: 'wren', lvl: 5, title: 'Room on the path', kill: 'wolf', n: 6, xp: 420, gold: 50, text: 'I don’t hate them. But the path has to be open by dark, and they’ve stopped moving aside.', done: 'They’ll keep to the high ground a while. That’s all I wanted.' },
+  brass: { by: 'tobin', lvl: 7, title: 'Good brass', find: 'brass', verb: 'Pry the brass loose', n: 6, xp: 620, gold: 70, text: 'Those pillars had brass collars. It’s the pump makers’ brass, and nobody casts it now. Bring me six.', done: 'Look at the stamp. Same yard as the pipe in the meadow.' },
+  names: { by: 'tobin', lvl: 8, title: 'Names on the stones', find: 'stone', verb: 'Read the stone', n: 4, xp: 760, gold: 75, text: 'There are four markers out there with names under the moss. Read them. Somebody should.', done: 'Four of the thirteen. I’ve been stepping over them for years.' },
+  imps: { by: 'ilse', lvl: 10, title: 'Out of my kiln', kill: 'imp', n: 8, xp: 1250, gold: 110, text: 'They sleep in the ash pit and eat the charcoal. Eight fewer and I can fire tiles again.', done: 'First clean firing in a month. Mind the shelf, it’s hot.' },
+  caps: { by: 'ilse', lvl: 10, title: 'Close the vents', find: 'cap', verb: 'Cap the vent', n: 5, xp: 1100, gold: 100, text: 'I made caps for five of the vents. I didn’t make myself fast enough to put them on.', done: 'You can hear it already. The ground’s stopped muttering.' },
+  shells: { by: 'tobin', lvl: 10, title: 'Shell and claw', kill: 'crab', n: 8, xp: 1300, gold: 115, text: 'Tide crabs have taken the Sunken Quarter’s dry walks. They cut my lines. Eight should make the point.', done: 'I got a whole line across this morning. Uncut.' },
+  rolls: { by: 'tobin', lvl: 11, title: 'The wet archive', find: 'roll', verb: 'Lift out the papers', n: 5, xp: 1450, gold: 120, text: 'The clerk’s office went under with its shutters closed, so some of the paper lived. Look for tin boxes.', done: 'Toll receipts, birth notes, a recipe for eel. A whole town in a tin.' },
+  glass: { by: 'roe', lvl: 14, title: 'Storm glass', find: 'glass', verb: 'Lift the glass', n: 8, xp: 2300, gold: 170, text: 'Lightning makes glass of this sand. Harbour lamps want it. Take the clear pieces and leave the black.', done: 'Hold it up. You can see the other side of the storm.' },
+  weavers: { by: 'roe', lvl: 15, title: 'Threads across the beach', kill: 'spider', n: 8, xp: 2700, gold: 190, text: 'Glass weavers string their lines at neck height. I lost a good hat that way, and nearly what was in it.', done: 'I walked to the needles and back upright. You’ve no idea.' },
+  hull: { by: 'roe', lvl: 17, title: 'The wreck that walks', kill: 'hull', n: 1, xp: 5200, gold: 420, cloak: 'strand', text: 'My ship went down here with nobody aboard, thank the tide. Something moved in. It’s wearing her. Bring friends.', done: 'She can rest now. This was cut from her storm sail. Wear it in worse weather than this.' },
+};
+export const sideOpen = (p, id) => p.side?.[id] && !p.side[id].done;
+export const sideCount = (p, id) => { const s = p.side[id]; return SIDE[id].kill ? s.n : s.got.length; };
+export const sideReady = (p, id) => sideOpen(p, id) && sideCount(p, id) >= SIDE[id].n;

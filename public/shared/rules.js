@@ -35,8 +35,15 @@ export const MOBS = {
   wolf:   { name: 'Moor wolf', plural: 'moor wolves', lvl: 5, hp: 105, dmg: 12, speed: 3.7, range: 1.3, xp: 38, gold: 9, zone: 'moor', count: 20, aggro: 5 },
   bones:  { name: 'Drowned guard', plural: 'drowned guards', lvl: 8, hp: 185, dmg: 19, speed: 2.7, range: 1.5, xp: 68, gold: 15, zone: 'ruins', count: 20, aggro: 5 },
   imp:    { name: 'Cinder imp', plural: 'cinder imps', lvl: 11, hp: 250, dmg: 25, speed: 3.1, range: 4.5, xp: 105, gold: 22, zone: 'ash', count: 18, aggro: 6 },
+  crab:   { name: 'Tide crab', plural: 'tide crabs', lvl: 10, hp: 235, dmg: 23, speed: 2.4, range: 1.5, xp: 92, gold: 19, zone: 'quarter', count: 18, aggro: 4, heavy: { shape: 'lane', warn: 1.4, len: 3.4, mult: 1.7 } },
+  spider: { name: 'Glass weaver', plural: 'glass weavers', lvl: 16, hp: 430, dmg: 36, speed: 3.3, range: 1.7, xp: 210, gold: 36, zone: 'strand', count: 20, aggro: 5 },
+  hull:   { name: 'Hullbreaker', plural: 'Hullbreaker', lvl: 18, hp: 13000, dmg: 58, speed: 2, range: 3.6, xp: 3200, gold: 700, zone: 'wreck', count: 1, aggro: 7, boss: true, heavy: { shape: 'sweep', warn: 2, len: 5.5, mult: 1.7 } },
   dragon: { name: 'Vharox the Cinder', plural: 'dragon', lvl: 14, hp: 9000, dmg: 44, speed: 2.3, range: 3.4, xp: 1500, gold: 400, zone: 'lair', count: 1, aggro: 7, boss: true, heavy: { shape: 'cone', warn: 1.8, len: 6, mult: 1.8 } },
 };
+
+// One marked elite of each kind (except slimes) roams the island: tougher, and with better drops.
+export const ELITE = { hp: 3, dmg: 1.35, xp: 3, gold: 12, name: { boar: 'Old Splitlip', wolf: 'Grey Mother', bones: 'The Sergeant', imp: 'Cinderking', crab: 'Lockjaw', spider: 'The Widow’s Eldest' } };
+export const maxHp = (kind, elite) => MOBS[kind].hp * (elite ? ELITE.hp : 1);
 
 export const QUESTS = [
   { mob: 'slime', n: 5, xp: 50, gold: 25, title: 'Something in the meadow', text: 'The slimes have crept up from the lake again. Clear a few before they reach the gardens.' },
@@ -48,7 +55,7 @@ export const QUESTS = [
 ];
 export const questAt = i => {
   if (i < QUESTS.length) return QUESTS[i];
-  const mob = ['wolf', 'bones', 'imp', 'dragon'][i % 4], m = MOBS[mob], n = m.boss ? 1 : 12;
+  const mob = ['wolf', 'bones', 'imp', 'crab', 'spider', 'dragon', 'hull'][i % 7], m = MOBS[mob], n = m.boss ? 1 : 12;
   return { mob, n, xp: m.xp * n, gold: m.gold * n, title: 'Bounty: ' + m.name, text: 'The island never stays quiet. The usual rate, plus my thanks.' };
 };
 
@@ -56,6 +63,7 @@ export const questAt = i => {
 // `earned` ones can only be given by the story.
 export const COSMETICS = {
   ferry:   { slot: 'cloak', name: 'Plain ferry cloak', earned: 'Chapter 1 reward', color: '#8a4a34' },
+  strand:  { slot: 'cloak', name: 'Storm sail cloak', earned: 'From Captain Roe', color: '#3d5a66' },
   heather: { slot: 'cloak', name: 'Heatherweave cloak', price: 150, color: '#c25b9b' },
   frost:   { slot: 'cloak', name: 'Frostfall cloak', price: 150, color: '#8fd3e8' },
   sun:     { slot: 'cloak', name: 'Sunthread cloak', price: 400, color: '#f2c230' },
@@ -72,7 +80,7 @@ export const RARITY = [
   { name: 'Rare', mult: 1.6, w: 12 }, { name: 'Legendary', mult: 2.1, w: 0 },
 ];
 export const GEAR = { weapon: { warrior: 'sword', ranger: 'bow', mage: 'staff' }, armor: 'coat', charm: 'charm' };
-export const PREFIX = { slime: 'Damp', boar: 'Bristle', wolf: 'Moorfang', bones: 'Drowned', imp: 'Cinder', dragon: 'Vharox' };
+export const PREFIX = { slime: 'Damp', boar: 'Bristle', wolf: 'Moorfang', bones: 'Drowned', imp: 'Cinder', dragon: 'Vharox', crab: 'Tidal', spider: 'Glasswoven', hull: 'Hullbreaker' };
 
 // What others can see of a hero's gear: 0 for an empty slot, 1 Common to 4 Legendary, for weapon, armor and charm.
 export const gearOf = p => ['weapon', 'armor', 'charm'].map(s => p.eq?.[s] ? p.eq[s].rar + 1 : 0);

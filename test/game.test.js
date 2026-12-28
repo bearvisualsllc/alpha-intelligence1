@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { Game, newProfile } from '../public/shared/game.js';
-import { stepOf } from '../public/shared/story.js';
+import { stepOf, CHAPTERS, LEADS } from '../public/shared/story.js';
+import { SIDE } from '../public/shared/quests.js';
 import { MOBS, questAt, CLASSES, need, stats, unspent, ATTR_MAX, FORM } from '../public/shared/rules.js';
-import { NPCS, SITES, blocked, N } from '../public/shared/world.js';
+import { NPCS, SITES, LANDINGS, blocked, N, zoneAt } from '../public/shared/world.js';
 import { startServer } from '../server.js';
 
 const setup = (cls = 'warrior', embers = 0) => {
@@ -222,4 +223,102 @@ test('other players see which gear a hero wears', () => {
   p.bag = [{ id: 1, slot: 'armor', rar: 2, lvl: 1, name: 'Damp coat', pow: 3 }];
   g.handle(p.id, { t: 'equip', id: 1 });
   assert.equal(row()[13], '030');
+});
+
+// ---- Acts II and III, the wider map and island work ----
+// Plays any chapter from its data alone, always taking the choice numbered `pick` among those that finish the step.
+function finish(g, p, pick, fight) {
+  const st = stepOf(p.story), at = p.story.ch * 100 + p.story.step, moved = () => p.story.ch * 100 + p.story.step !== at;
+  if (st.mob) {
+    const L = LEADS[st.mob]; goto(p, SITES[L.from]); g.tick(.066); const m = g.mobs.get('s' + p.id); assert.ok(m, st.id);
+    if (fight) g.hurtMob(p, m, 9999);
+    else for (let i = 0; i < 600 && !moved(); i++) { p.hp = 9999; const k = Math.min(1, i / 90); p.x = SITES[L.from].x + (SITES[L.to].x - SITES[L.from].x) * k; p.y = SITES[L.from].y + (SITES[L.to].y - SITES[L.from].y) * k; g.tick(.066); }
+  } else if (st.count) for (let i = 0; i < st.count; i++) say(g, p, st.spots[0].at);
+  else if (st.run) for (const o of st.spots) say(g, p, o.at);
+  else if (st.order) for (const at of ['shutA', 'shutC', 'shutB']) say(g, p, at);
+  else for (const o of st.all ? st.spots : [st.spots[Math.min(pick, st.spots.length - 1)]]) { const c = o.choices.filter(c => !c.reply && !c.wrong); assert.ok(c.length, st.id); say(g, p, o.at, c[Math.min(pick, c.length - 1)].id); }
+  assert.ok(moved(), `${st.id} can be finished`);
+}
+for (const pick of [0, 1]) test(`the story runs from chapter 1 to 9 on road ${pick}, at the levels in the book`, () => {
+  const { g, p } = setup('mage'), after = [4, 5, 6, 7, 8, 9, 10]; g.rnd = () => .5;
+  for (const m of [...g.mobs.values()]) g.mobs.delete(m.id);
+  while (stepOf(p.story)) {
+    const ch = p.story.ch; finish(g, p, pick, pick === 1);
+    if (p.story.ch !== ch && ch >= 2) assert.ok(Math.abs(p.lvl - after[ch - 2]) <= (pick ? 1 : 0), `level ${p.lvl} after chapter ${ch + 1}`);
+  }
+  assert.equal(p.story.ch, CHAPTERS.length); assert.ok(p.hunts);
+  assert.equal(p.story.flags.seal, pick ? 'no' : 'yes'); assert.equal(p.story.flags.roll, pick ? 'no' : 'yes');
+  assert.ok(p.bag.some(i => i.slot === 'weapon' && i.rar === 2)); assert.equal(zoneAt(p.x, p.y), 'quarter');
+  g.tick(.066); g.me(p);
+});
+
+test('someone who finished chapter 3 before the update carries on into chapter 4 with their hunts', () => {
+  const g = new Game(), old = newProfile('Ada', 'mage'); delete old.side; delete old.bells; old.story = { ch: 3, step: 0, n: 0, seen: [], flags: { rope: 'linn' } }; old.hunts = true; old.lvl = 4;
+  const p = g.join(old, () => {}); g.tick(.066); assert.equal(stepOf(p.story).id, 'roots'); assert.ok(p.hunts); assert.deepEqual(p.side, {});
+  const lost = newProfile('Bo', 'mage'); lost.x = 21.5; lost.y = 51; const q = g.join(lost, () => {}); assert.ok(!blocked(g.world, q.x, q.y), 'a new building never traps anyone');
+});
+
+test('timed steps slip back when you are slow, and signals must be in order', () => {
+  const { g, p } = setup(), notes = []; p.send = m => m.e === 'note' && notes.push(m.m);
+  for (const m of [...g.mobs.values()]) g.mobs.delete(m.id);
+  p.story = { ch: 3, step: 2, n: 0, seen: [], flags: {} };
+  say(g, p, 'braceB'); assert.equal(p.story.n, 0); say(g, p, 'braceA'); assert.equal(p.story.n, 1);
+  for (let i = 0; i < 160; i++) g.tick(.1); assert.equal(p.story.n, 0); assert.match(notes.at(-1), /slips/);
+  p.story = { ch: 6, step: 1, n: 0, seen: [], flags: {} };
+  say(g, p, 'shutA'); say(g, p, 'shutB'); assert.equal(p.story.n, 0);
+  say(g, p, 'shutA'); say(g, p, 'shutA'); assert.equal(p.story.n, 0, 'the same shutter does not open twice');
+  say(g, p, 'shutC'); say(g, p, 'shutA'); say(g, p, 'shutB'); assert.equal(stepOf(p.story).id, 'mirror');
+});
+
+test('every story spot is a real place, close enough to stand at', () => {
+  const { g } = setup(), ok = o => g.world.reach[Math.floor(o.y) * N + Math.floor(o.x)] && !blocked(g.world, o.x, o.y);
+  for (const c of CHAPTERS) for (const s of c.steps) for (const o of s.spots || []) assert.ok(SITES[o.at], o.at);
+  for (const l of [...Object.values(LANDINGS), ...NPCS]) assert.ok(ok(l), l.name);
+  for (const [k, q] of Object.entries(SIDE)) if (q.find) { const l = g.world.nodes[q.find]; assert.ok(l.length >= q.n, k); for (const o of l) assert.ok(ok(o), k); }
+});
+
+for (const id of Object.keys(SIDE)) test(`island work: ${SIDE[id].title}`, () => {
+  const { g, p } = setup('ranger'), q = SIDE[id], npc = NPCS.find(n => n.id === q.by), ask = () => { goto(p, npc); g.handle(p.id, { t: 'side', id }); };
+  p.lvl = q.lvl - 1; ask(); assert.ok(!p.side[id]);
+  p.lvl = q.lvl; goto(p, { x: npc.x + 9, y: npc.y }); g.handle(p.id, { t: 'side', id }); assert.ok(!p.side[id]);
+  ask(); assert.ok(p.side[id]); ask(); assert.ok(!p.side[id].done);
+  const had = p.gold;
+  if (q.find) { g.world.nodes[q.find].forEach((o, i) => { goto(p, o); for (let j = 0; j < 2; j++) g.handle(p.id, { t: 'find', id, i }); }); assert.equal(p.side[id].got.length, q.n); assert.equal(p.gold, had); }
+  else for (let i = 0; i < q.n; i++) { const m = [...g.mobs.values()].find(m => m.kind === q.kill && !m.dead); goto(p, m); g.hurtMob(p, m, 1e6); }
+  const gold = p.gold; ask(); assert.ok(p.side[id].done); assert.equal(p.gold, gold + q.gold); ask(); assert.equal(p.gold, gold + q.gold);
+  if (q.cloak) assert.ok(p.owned.includes(q.cloak));
+});
+
+test('waybells work only when found, nearby and out of danger', () => {
+  const { g, p } = setup(); for (const m of [...g.mobs.values()]) g.mobs.delete(m.id); const to = k => g.handle(p.id, { t: 'travel', to: k });
+  goto(p, { x: 60, y: 75 }); to('town'); assert.equal(p.y, 75);
+  goto(p, LANDINGS.town); to('mill'); assert.equal(p.x, LANDINGS.town.x); to('strand'); assert.equal(p.x, LANDINGS.town.x); to('constructor');
+  goto(p, LANDINGS.mill); g.tick(.066); assert.ok(p.bells.includes('mill')); to('town'); assert.equal(p.x, LANDINGS.town.x);
+  p.hurtAt = g.time; to('mill'); assert.equal(p.x, LANDINGS.town.x); p.hurtAt = -99; to('mill'); assert.equal(p.x, LANDINGS.mill.x);
+  p.lvl = 14; to('strand'); assert.equal(zoneAt(p.x, p.y), 'strand');
+  const m = { id: 'x', kind: 'crab', x: p.x, y: p.y }; g.hurtPlayer(p, m, 1e6); for (let i = 0; i < 80; i++) g.tick(.066); assert.equal(zoneAt(p.x, p.y), 'strand', 'you wake on the island you fell on');
+});
+
+test('elites are tougher, marked for the screen, and always drop something', () => {
+  const { g, p, log } = setup(); const m = [...g.mobs.values()].find(m => m.elite && m.kind === 'wolf'); assert.equal(m.hp, MOBS.wolf.hp * 3);
+  assert.equal([...g.mobs.values()].filter(m => m.elite).length, 6);
+  goto(p, m); g.tick(.066); assert.equal(log.filter(l => l.t === 'snap').at(-1).mobs.find(r => r[0] === m.id)[7], 1);
+  p.hp = 1e6; g.hurtMob(p, m, 1e6); assert.equal(p.bag.length, 1); assert.ok(p.bag[0].rar >= 1);
+});
+
+// Shortest walk between two spots, in tiles.
+function walk(w, a, b) {
+  const at = o => Math.floor(o.y) * N + Math.floor(o.x), d = new Map([[at(a), 0]]), q = [at(a)], end = at(b);
+  for (let h = 0; h < q.length; h++) { if (q[h] === end) return d.get(end); for (const k of [1, -1, N, -N]) { const i = q[h] + k; if (w.reach[i] && !d.has(i)) { d.set(i, d.get(q[h]) + 1); q.push(i); } } }
+  return Infinity;
+}
+test('every timed step can be walked in time, and every place connects to its island', () => {
+  const { g } = setup();
+  for (const c of CHAPTERS) for (const s of c.steps) if (s.run) for (let i = 1; i < s.spots.length; i++) {
+    const k = walk(g.world, SITES[s.spots[i - 1].at], SITES[s.spots[i].at]); assert.ok(k / 4.4 < s.run * .7, `${s.id} ${i}: ${k} tiles in ${s.run}s`);
+  }
+  for (const o of [...Object.values(SITES), ...NPCS, ...Object.values(g.world.nodes).flat()]) if (!['oak', 'ring'].some(k => SITES[k] === o)) {
+    const z = zoneAt(o.x, o.y), from = z === 'quarter' ? LANDINGS.quarter : z === 'strand' ? LANDINGS.strand : LANDINGS.town;
+    assert.ok(walk(g.world, from, o) < 200, `${JSON.stringify(o)} in ${z}`);
+  }
 });

@@ -1,8 +1,9 @@
 import { MODE } from './config.js';
-import { makeWorld, step, zoneAt, ZONES, NPCS, SITES, N, LAIR } from './shared/world.js';
-import { CLASSES, MOBS, COSMETICS, RARITY, gearOf, ATTR, ATTR_MAX, FORM, cleanForm, spent, respecCost, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
+import { makeWorld, step, zoneAt, ZONES, NPCS, LAIR, WRECK, SITES, LANDINGS } from './shared/world.js';
+import { ELITE, maxHp, CLASSES, MOBS, COSMETICS, RARITY, gearOf, ATTR, ATTR_MAX, FORM, cleanForm, spent, respecCost, SPEED, POTION_PRICE, SIGHT, questAt, sellPrice, REACT_LEVEL, STEP } from './shared/rules.js';
 import { loadDetail } from './detail.js';
-import { CHAPTERS, REMARKS, stepOf, textOf } from './shared/story.js';
+import { LEADS, ACTS, proofs, CHAPTERS, REMARKS, stepOf, textOf } from './shared/story.js';
+import { SIDE, sideOpen, sideCount, sideReady } from './shared/quests.js';
 import { drawGround, drawProp, drawHero, drawMob, drawBridge, drop, glow, mapImage } from './art.js';
 import { createStage, createPortrait } from './stage.js';
 import { SKIN, TINT, DYES } from './actors.js';
@@ -11,6 +12,7 @@ const $ = s => document.querySelector(s);
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } } };
 const world = makeWorld(), solo = MODE === 'solo', KEY = solo ? 'hollowmere.save' : 'hollowmere.token';
+const BIG = new Set(['dragon', 'hull']);
 let send = () => {}, me = null, meAt = 0, pos = null, online = 1, profile = null, playing = false;
 const ents = new Map(), fx = [], floats = [], says = new Map();
 
@@ -59,7 +61,7 @@ function receive(m) {
       if (Math.hypot(e.x - x, e.y - y) > 4) { e.x = x; e.y = y; }
     };
     for (const [id, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form, gear] of m.players) put(id, { p: 1, x, y, hp, max, lvl, name, cls, look, face, moving, dead, form, gear });
-    for (const [id, x, y, hp, kind, face, slow] of m.mobs) put(id, { x, y, hp, max: MOBS[kind].hp, kind, face, slow });
+    for (const [id, x, y, hp, kind, face, slow, elite] of m.mobs) put(id, { x, y, hp, max: maxHp(kind, elite), kind, face, slow, elite });
     for (const id of ents.keys()) if (!seen.has(id)) ents.delete(id);
   }
   if (m.t === 'ev') event(m);
@@ -69,9 +71,9 @@ function event(m) {
   if (m.e === 'hit') {
     const by = ents.get(m.by);
     if (by) { by.swing = 1; if (o) by.aim = { o, at: now }; if (stage && o && m.k !== 'skill' && ['ranger', 'mage', 'imp'].includes(m.k)) stage.shoot(by, o, m.k); else if (m.k !== 'skill' && ['ranger', 'mage', 'imp'].includes(m.k) && o) fx.push({ k: 'shot', x: by.x, y: by.y - .7, to: o, c: { ranger: '#fff4e2', mage: '#ffb35c', imp: '#ff6a3a' }[m.k], at: now, d: .18 }); }
-    if (o) { floats.push({ x: o.x + (Math.random() - .5) * .5, y: o.y - (o.kind === 'dragon' ? 2.6 : 1.3), m: m.n + (m.crit ? '!' : ''), c: o.p ? '#ff8f80' : m.crit ? '#ffe05a' : '#fff', big: m.crit, at: now }); o.flash = now; stage?.fx('hit', { x: o.x, y: o.y, h: o.kind === 'dragon' ? 1.5 : .7, crit: m.crit, c: o.p ? '#ff9a80' : 0 }); }
+    if (o) { floats.push({ x: o.x + (Math.random() - .5) * .5, y: o.y - (BIG.has(o.kind) ? 2.6 : 1.3), m: m.n + (m.crit ? '!' : ''), c: o.p ? '#ff8f80' : m.crit ? '#ffe05a' : '#fff', big: m.crit, at: now }); o.flash = now; stage?.fx('hit', { x: o.x, y: o.y, h: BIG.has(o.kind) ? 1.5 : .7, crit: m.crit, c: o.p ? '#ff9a80' : 0 }); }
   }
-  if (m.e === 'die') stage ? stage.fx('die', m) : fx.push({ k: 'puff', x: m.x, y: m.y, at: now, d: .6, r: m.kind === 'dragon' ? 3 : .8 });
+  if (m.e === 'die') stage ? stage.fx('die', m) : fx.push({ k: 'puff', x: m.x, y: m.y, at: now, d: .6, r: BIG.has(m.kind) ? 3 : .8 });
   if (m.e === 'fx') {
     if (stage) { stage.fx(m.k, m); const by = ents.get(m.by); if (by) { by.swing = 1; by.aim = { o: m, at: now }; } if (m.k === 'breath') for (const e of ents.values()) if (e.kind === 'dragon') e.breath = now + .7; }
     if (!stage || ON_GROUND.has(m.k)) fx.push({ d: .55, ...m, at: now, to: o });
@@ -97,7 +99,7 @@ addEventListener('keydown', e => {
   if (!playing || typing()) return;
   if (DIR[e.code]) { keys.add(e.code); walkTo = null; chase = false; e.preventDefault(); return; }
   if (e.repeat) return;
-  const f = { Space: attack, Digit1: () => useSkill(0), Digit2: () => useSkill(1), KeyQ: () => send({ t: 'potion' }), Digit3: () => send({ t: 'react' }), ShiftLeft: () => send({ t: 'step' }), ShiftRight: () => send({ t: 'step' }), KeyJ: () => open('journal'), Tab: nextTarget, KeyB: () => open('bag'), KeyC: () => open('hero'), KeyE: talk, Enter: toggleChat }[e.code];
+  const f = { Space: attack, Digit1: () => useSkill(0), Digit2: () => useSkill(1), KeyQ: () => send({ t: 'potion' }), Digit3: () => send({ t: 'react' }), ShiftLeft: () => send({ t: 'step' }), ShiftRight: () => send({ t: 'step' }), KeyJ: () => open('journal'), KeyM: () => open('world'), Tab: nextTarget, KeyB: () => open('bag'), KeyC: () => open('hero'), KeyE: talk, Enter: toggleChat }[e.code];
   if (f) { e.preventDefault(); f(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -152,9 +154,10 @@ view.addEventListener('pointerdown', e => {
   if (!playing || !pos) return;
   document.activeElement?.blur(); const w = toWorld(e);
   const off = (o, h) => { const [x, y] = toScreen(o.x, o.y, h); return Math.hypot(x - e.clientX, y - e.clientY) / S; };
-  const hit = mobs().map(m => [m, off(m, m.kind === 'dragon' ? 1.4 : .45)]).filter(([m, d]) => d < (m.kind === 'dragon' ? 2 : .85)).sort((a, b) => a[1] - b[1])[0];
+  const hit = mobs().map(m => [m, off(m, BIG.has(m.kind) ? 1.4 : .45)]).filter(([m, d]) => d < (BIG.has(m.kind) ? 2 : .85)).sort((a, b) => a[1] - b[1])[0];
   if (hit) return target(hit[0]);
   const npc = NPCS.find(n => off(n, .7) < .9);
+  if (!npc && inFind(w)) return;
   if (npc && far(npc) < 3.4) { const s = spotNear(3.4); return s?.at === npc.id ? useSpot(s) : open(npc.id); }
   if (!stick && inStickZone(e)) stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, w };
   else if (!held) { chase = false; held = e; walkTo = w; }
@@ -173,7 +176,7 @@ function steer() {
   if (!x && !y && !stick?.on) {
     if (held) walkTo = toWorld(held);
     const foe = chase && ents.get(me.foe);
-    if (foe) { const r = CLASSES[me.cls].range + (foe.kind === 'dragon' ? 1 : -.25); if (far(foe) > r) { x = foe.x - pos.x; y = foe.y - pos.y; } }
+    if (foe) { const r = CLASSES[me.cls].range + (BIG.has(foe.kind) ? 1 : -.25); if (far(foe) > r) { x = foe.x - pos.x; y = foe.y - pos.y; } }
     else if (walkTo) { x = walkTo.x - pos.x; y = walkTo.y - pos.y; if (Math.hypot(x, y) < .15) { x = y = 0; walkTo = null; } }
   }
   const l = Math.hypot(x, y); if (l) { x = Math.round(x / l * 20) / 20; y = Math.round(y / l * 20) / 20; }
@@ -227,7 +230,7 @@ function frame(ms) {
     stage.frame({ t, dt, cam, focus, ents, me, pos, dark: darkness(), story: storyView(t) });
     const ellipse = (x, y, r, c, w) => ground(x, y, () => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); });
     if (walkTo && !held) ellipse(walkTo.x, walkTo.y, .25 + Math.sin(t * 6) * .04, '#fff9', .05);
-    const foe = ents.get(me.foe); if (foe) ellipse(foe.x, foe.y, foe.kind === 'dragon' ? 2.1 : .62, '#ff7a5c', .07);
+    const foe = ents.get(me.foe); if (foe) ellipse(foe.x, foe.y, BIG.has(foe.kind) ? 2.1 : .62, '#ff7a5c', .07);
     effects(t); if (pos) { labels(t); minimap(); cooldowns(ms); }
     return;
   }
@@ -237,12 +240,12 @@ function frame(ms) {
   drawGround(g, world, x0, y0, x1, y1, t);
   if (walkTo && !held) { g.strokeStyle = '#fff9'; g.lineWidth = .06; g.beginPath(); g.ellipse(walkTo.x, walkTo.y, .25 + Math.sin(t * 6) * .04, .12, 0, 0, 7); g.stroke(); }
   const foe = playing && me && ents.get(me.foe);
-  if (foe) { g.strokeStyle = '#ff5a8c'; g.lineWidth = .08; const r = foe.kind === 'dragon' ? 2 : .6; g.beginPath(); g.ellipse(foe.x, foe.y, r, r * .42, 0, 0, 7); g.stroke(); }
+  if (foe) { g.strokeStyle = '#ff5a8c'; g.lineWidth = .08; const r = BIG.has(foe.kind) ? 2 : .6; g.beginPath(); g.ellipse(foe.x, foe.y, r, r * .42, 0, 0, 7); g.stroke(); }
   const list = [];
-  for (const p of world.props) if (p.x > x0 - 3 && p.x < x1 + 3 && p.y > y0 - 1 && p.y < y1 + 4) list.push([p.y + (p.k === 'house' ? 0 : FLAT.has(p.k) ? -9 : .2), () => {
-    const hide = pos && playing && p.k !== 'rock' && pos.y < p.y && pos.y > p.y - (p.k === 'house' ? 3.6 : 2) && Math.abs(pos.x - p.x) < (p.k === 'house' ? 2.2 : .8);
+  for (const p of world.props) if (p.x > x0 - 3 && p.x < x1 + 3 && p.y > y0 - 1 && p.y < y1 + 4) list.push([p.y + (p.k === 'house' || p.big ? 0 : FLAT.has(p.k) ? -9 : .2), () => {
+    const hide = pos && playing && p.k !== 'rock' && pos.y < p.y && pos.y > p.y - (p.k === 'house' || p.big ? 3.6 : 2) && Math.abs(pos.x - p.x) < (p.k === 'house' || p.big ? 2.4 : .8);
     if (hide) g.globalAlpha = .5; drawProp(g, p); g.globalAlpha = 1; }]);
-  for (const n of NPCS) list.push([n.y, () => drawHero(g, { cls: n.id, x: n.x, y: n.y, face: n.x < 60 ? 1 : -1 }, t)]);
+  for (const n of NPCS) list.push([n.y, () => drawHero(g, { cls: n.body || n.id, dye: n.dye, x: n.x, y: n.y, face: n.x < 60 ? 1 : -1 }, t)]);
   if (!playing) for (const d of [demo, demo2]) list.push([d.y, () => drawHero(g, d, t)]);
   for (const e of ents.values()) list.push([e.y, () => e.p ? drawHero(g, e, t) : drawMob(g, e, t)]);
   if (playing && me) personal(list, t);
@@ -260,10 +263,11 @@ function ground(x, y, f) {
 function upright(x, y, h, f) { const [a, b] = toScreen(x, y, h), k = S * dpr; g.save(); g.setTransform(k, 0, 0, k, a * dpr, b * dpr); f(); g.restore(); }
 function storyView() {
   const s = me.story, f = s.flags, at = stepOf(s)?.id, D = SITES.ditch, P = SITES.pipe;
-  return { bridge: s.ch < 2 || (s.ch === 2 && s.step === 0 && far(SITES.race) > 14) ? null : bridge(f), rope: s.ch === 2 && s.step === 3, linn: linnHere() ? LINN : null, hurt: f.rope === 'seed', trail: s.ch === 1 && s.step >= 2 && f.slime === 'trail', mark: f.pipe === 'mark',
+  const ghosts = []; if (s.ch >= 7 && far(SITES.sella) < 40) { if (s.ch > 7 || s.step === 4) ghosts.push({ id: 'cap', body: 'trader', form: { hair: 1, beard: 2, tint: 7, skin: 1, build: 2 }, dye: '#3f7f7c', x: SITES.captain.x, y: SITES.captain.y - 1.1 }, ...[0, 1, 2, 3].map(i => ({ id: 'w' + i, body: i % 2 ? 'linn' : 'trader', form: { hair: 1 + i, beard: 0, tint: i, skin: i }, dye: '#3a6f70', x: SITES.captain.x + (i < 2 ? -1.6 : 1.6), y: SITES.captain.y - .6 + (i % 2) * 1.3 }))); if (s.ch >= 8) ghosts.push({ id: 'sella', body: 'linn', form: { hair: 4, tint: 2, skin: 1 }, dye: '#5f9a94', x: SITES.sella.x, y: SITES.sella.y - .9 }); }
+  return { ghosts, finds: openFinds().filter(o => far(o) < 20).map(o => [o.kind, o.x, o.y]), bridge: s.ch < 2 || (s.ch === 2 && s.step === 0 && far(SITES.race) > 14) ? null : bridge(f), rope: s.ch === 2 && s.step === 3, linn: linnHere() ? LINN : null, hurt: f.rope === 'seed', trail: s.ch === 1 && s.step >= 2 && f.slime === 'trail', mark: f.pipe === 'mark',
     steam: [[60.5, 60.5, .8, at === 'back' ? 9 : 4], [D.x, D.y, .1, 5], [P.x + .6, P.y, .4, 4]] };
 }
-const FLAT = new Set(['ditch', 'chalk', 'ring']);
+const FLAT = new Set(['ditch', 'chalk', 'ring', 'grate']);
 const bridge = f => f.rope || 'open';
 // Things only this player sees, because they come from this player's choices.
 function personal(list, t) {
@@ -273,6 +277,8 @@ function personal(list, t) {
   if (linnHere()) list.push([LINN.y, () => drawHero(g, { cls: 'linn', hurt: f.rope === 'seed', ...LINN, face: far(LINN) < 8 && pos.x < LINN.x ? -1 : 1 }, t)]);
   if (s.ch === 1 && s.step >= 2 && f.slime === 'trail') list.push([-1, () => { const A = SITES.chalk, P = SITES.pipe; for (let i = 0; i <= 14; i++) { const k = i / 14; drop(g, A.x + (P.x - .4 - A.x) * k + Math.sin(i * 1.7) * .25, A.y + (P.y - A.y) * k, 1 + (i % 3) * .3); } }]);
   if (f.pipe === 'mark') list.push([SITES.pipe.y + .3, () => { g.strokeStyle = '#fbf6e6'; g.lineWidth = .08; g.beginPath(); g.ellipse(SITES.pipe.x + .15, SITES.pipe.y - .3, .4, .45, 0, 0, 7); g.stroke(); }]);
+  for (const o of openFinds()) if (far(o) < 16) list.push([o.y, () => drawProp(g, { k: o.kind, x: o.x, y: o.y, v: 0 })]);
+  for (const o of storyView().ghosts) if (far(o) < 16) list.push([o.y, () => { g.globalAlpha = .6; drawHero(g, { cls: 'ghost', x: o.x, y: o.y, face: 1 }, t); g.globalAlpha = 1; }]);
   // Steam from the well and the ditch.
   for (const [x, y, n] of [[60.5, 59.9, at === 'back' ? 9 : 4], [SITES.ditch.x, SITES.ditch.y, 5], [SITES.pipe.x + .5, SITES.pipe.y - .3, 4]]) if (far({ x, y }) < 16) list.push([y + .6, () => { for (let i = 0; i < n; i++) { const k = (t * .25 + i / n) % 1; g.fillStyle = `rgba(240,246,240,${.4 * (1 - k)})`; g.beginPath(); g.arc(x + Math.sin(i * 2.1 + t * .6) * .35, y - k * 1.6, .16 + k * .3, 0, 7); g.fill(); } }]);
 }
@@ -323,39 +329,57 @@ function labels(t) {
   for (const n of NPCS) {
     tag(n.x, n.y, 1.65 + up, n.name, '#ffe39a');
     const st = stepOf(me.story), hunt = n.id === 'elder' && me.hunts && !st && (!me.quest.on || me.quest.n >= questAt(me.quest.i).n);
+    const work = Object.entries(SIDE).some(([k, q]) => q.by === n.id && (sideReady(me, k) || (!me.side[k] && me.lvl >= q.lvl))), back = Object.keys(SIDE).some(k => SIDE[k].by === n.id && sideReady(me, k));
+    if (work && !hunt && far(n) < 30) tag(n.x, n.y, 2.05 + up + bob, back ? '?' : '!', '#a8e6ff', .8);
     if (hunt) tag(n.x, n.y, 2.05 + up + bob, me.quest.on ? '?' : '!', '#ffe05a', .8);
   }
   for (const s of spots()) if (far(SITES[s.at]) < 14) tag(SITES[s.at].x, SITES[s.at].y, (s.at === 'well' ? 2.8 : 2) + up + bob, '!', '#ffe05a', .8);
+  for (const l of Object.values(LANDINGS)) if (far(l) < 9) tag(l.x, l.y, 1.9 + up, l.name, '#cfe6dc', .26);
+  for (const o of storyView().ghosts) if (o.id === 'sella') tag(o.x, o.y, 1.65 + up, 'Sella', '#a8f0e0'); else if (o.id === 'cap') tag(o.x, o.y, 1.65 + up, 'Watch captain', '#a8f0e0');
   if (linnHere()) tag(LINN.x, LINN.y, 1.65 + up, 'Linn', '#ffe39a');
   for (const e of ents.values()) {
-    const top = (e.kind === 'dragon' ? 4.4 : e.p ? (e.cls === 'mage' ? 2.05 : 1.65) : 1.2) + up;
+    const top = (BIG.has(e.kind) ? 4.4 : e.elite ? 1.9 : e.p ? (e.cls === 'mage' ? 2.05 : 1.65) : 1.2) + up;
     upright(e.x, e.y, top, () => {
       if (e.p) text(`${e.name}  ${e.lvl}`, 0, 0, e.id === me.id ? '#fff' : '#a8e6ff');
-      else { const d = MOBS[e.kind].lvl - me.lvl; if (e.id === me.foe || far(e) < 6) text(`${MOBS[e.kind].name}  ${MOBS[e.kind].lvl}`, 0, 0, d > 3 ? '#ff8f80' : d < -3 ? '#c3cec1' : '#fff', .26); }
-      if (e.hp < e.max && !e.dead) { const w = e.kind === 'dragon' ? 3 : 1; g.fillStyle = '#0b2528'; g.fillRect(-w / 2 - .03, .08, w + .06, .15); g.fillStyle = e.p ? '#8fbf4a' : '#d9463f'; g.fillRect(-w / 2, .11, w * e.hp / e.max, .09); }
+      else { const d = MOBS[e.kind].lvl - me.lvl; if (e.id === me.foe || far(e) < 6) text(`${foeName(e)}  ${MOBS[e.kind].lvl}`, 0, 0, e.elite ? '#ffcf5a' : d > 3 ? '#ff8f80' : d < -3 ? '#c3cec1' : '#fff', .26); }
+      if (e.hp < e.max && !e.dead) { const w = BIG.has(e.kind) ? 3 : 1; g.fillStyle = '#0b2528'; g.fillRect(-w / 2 - .03, .08, w + .06, .15); g.fillStyle = e.p ? '#8fbf4a' : '#d9463f'; g.fillRect(-w / 2, .11, w * e.hp / e.max, .09); }
       const s = says.get(e.id); if (s && t - s.at < 5) text(s.m.length > 42 ? s.m.slice(0, 40) + '…' : s.m, 0, -.45, '#fff');
     });
   }
 }
 const LINN = { x: 33.4, y: 46 };
 const linnHere = () => me.story.ch > 2;
+const foeName = e => e.elite ? ELITE.name[e.kind] : MOBS[e.kind].name;
+// Things this player has been asked to find and has not found yet.
+const openFinds = () => Object.entries(SIDE).flatMap(([id, q]) => q.find && sideOpen(me, id) && !sideReady(me, id) ? world.nodes[q.find].map((o, i) => ({ id, i, kind: q.find, x: o.x, y: o.y })).filter(o => !me.side[id].got.includes(o.i)) : []);
+const nearFind = r => openFinds().filter(o => far(o) < r).sort((a, b) => far(a) - far(b))[0];
+const inFind = w => { const o = nearFind(2.8); if (!o || Math.hypot(o.x - w.x, o.y - w.y) > .9) return false; send({ t: 'find', id: o.id, i: o.i }); return true; };
+const landing = r => Object.entries(LANDINGS).find(([, l]) => far(l) < r);
+const isle = o => o.x < 118 ? 'home' : o.y > 100 ? 'strand' : 'quarter';
 // Story spots still open in the current step.
-const spots = () => { const s = me.story, st = stepOf(s); return st?.spots?.filter(o => !st.all || !s.seen.includes(o.at)) || []; };
+const spots = () => { const s = me.story, st = stepOf(s); if (st?.run) return [st.spots[Math.min(s.n, st.spots.length - 1)]]; return st?.spots?.filter(o => !st.all || !s.seen.includes(o.at)) || []; };
 const spotNear = r => spots().filter(o => far(SITES[o.at]) < r).sort((a, b) => far(SITES[a.at]) - far(SITES[b.at]))[0];
 function questSpot() {
   const st = stepOf(me.story);
-  if (st?.mob) return ents.get('s' + me.id) ? SITES.chalk : SITES.ditch;
+  if (st?.mob) return SITES[LEADS[st.mob][ents.get('s' + me.id) && far(SITES[LEADS[st.mob].from]) < 9 ? 'to' : 'from']];
   if (st) return SITES[spots().sort((a, b) => far(SITES[a.at]) - far(SITES[b.at]))[0].at];
+  // no story left to follow: point at work in hand, then at whoever is offering some
+  const [id, w] = Object.entries(SIDE).find(([k]) => sideOpen(me, k)) || [];
+  if (id && !(me.quest.on && me.quest.n < questAt(me.quest.i).n)) return sideReady(me, id) ? NPCS.find(n => n.id === w.by) : w.find ? openFinds().filter(o => o.id === id).sort((a, b) => far(a) - far(b))[0] : HAUNT[w.kill];
   if (!me.quest.on || me.quest.n >= questAt(me.quest.i).n) return NPCS[0];
-  return { slime: { x: 60, y: 44 }, boar: { x: 30, y: 48 }, wolf: { x: 62, y: 26 }, bones: { x: 95, y: 57 }, imp: { x: 56, y: 86 }, dragon: LAIR }[questAt(me.quest.i).mob];
+  return HAUNT[questAt(me.quest.i).mob];
 }
+const HAUNT = { slime: { x: 60, y: 44 }, boar: { x: 30, y: 48 }, wolf: { x: 62, y: 26 }, bones: { x: 95, y: 57 }, imp: { x: 56, y: 86 }, dragon: LAIR, crab: { x: 146, y: 50 }, spider: { x: 141, y: 134 }, hull: WRECK };
+// Where the yellow dot points: the goal, or the nearest waybell when the goal is across the water.
+function heading() { const q = questSpot(); if (isle(q) === isle(pos)) return q; return Object.values(LANDINGS).filter(l => isle(l) === isle(pos)).sort((a, b) => far(a) - far(b))[0]; }
 function minimap() {
   if (!pos) return;
   mg.imageSmoothingEnabled = false; mg.setTransform(1, 0, 0, 1, 0, 0); mg.fillStyle = '#1f7480'; mg.fillRect(0, 0, 240, 240);
   const z = 4.6; mg.setTransform(z, 0, 0, z, 120 - pos.x * z, 120 - pos.y * z); mg.drawImage(map, 0, 0);
   const d = (x, y, r, c) => { mg.fillStyle = '#0b2528'; mg.beginPath(); mg.arc(x, y, r + .5, 0, 7); mg.fill(); mg.fillStyle = c; mg.beginPath(); mg.arc(x, y, r, 0, 7); mg.fill(); };
-  for (const e of ents.values()) if (e.id !== me.id) d(e.x, e.y, e.kind === 'dragon' ? 2 : .8, e.p ? '#a8e6ff' : '#ff6a5c');
-  const q = questSpot(), a = Math.atan2(q.y - pos.y, q.x - pos.x), l = Math.min(23, Math.hypot(q.y - pos.y, q.x - pos.x)); d(pos.x + Math.cos(a) * l, pos.y + Math.sin(a) * l, 1.6, '#ffe05a');
+  for (const e of ents.values()) if (e.id !== me.id) d(e.x, e.y, BIG.has(e.kind) ? 2 : .8, e.p ? '#a8e6ff' : '#ff6a5c');
+  for (const l of Object.values(LANDINGS)) d(l.x, l.y, 1, '#e4b455');
+  const q = heading(), a = Math.atan2(q.y - pos.y, q.x - pos.x), l = Math.min(23, Math.hypot(q.y - pos.y, q.x - pos.x)); d(pos.x + Math.cos(a) * l, pos.y + Math.sin(a) * l, 1.6, '#ffe05a');
   d(pos.x, pos.y, 1.3, '#fff');
 }
 
@@ -366,11 +390,12 @@ function hud() {
   setText($('#who'), `${me.name}, level ${me.lvl}`);
   bar('#vitals .hp', me.hp, me.maxhp, me.shield ? `${me.hp} / ${me.maxhp} +${me.shield}` : undefined); bar('#vitals .mp', me.mp, me.maxmp); bar('#vitals .xp', me.xp, me.need, me.lvl >= 20 ? 'Top level' : `${me.xp} / ${me.need} XP`);
   const q = questAt(me.quest.i), done = me.quest.n >= q.n, st = stepOf(me.story);
-  setText($('#track'), st ? st.goal + (st.count ? `: ${me.story.n} of ${st.count}` : st.all ? `: ${me.story.seen.length} of ${st.spots.length}` : '') : !me.quest.on ? 'Act I is done. Maren has hunts for you' : done ? 'Done! Return to Elder Maren' : `${q.title}: ${me.quest.n} of ${q.n} ${MOBS[q.mob].plural}`);
+  setText($('#track'), st ? st.goal + (st.count ? `: ${me.story.n} of ${st.count}` : st.all ? `: ${me.story.seen.length} of ${st.spots.length}` : st.run && me.story.n ? `: ${me.story.n} of ${st.spots.length}, hurry!` : st.order ? ` (${me.story.n} of ${st.order.length})` : '') : sideLine() || !me.quest.on ? sideLine() || 'Maren has hunts for you' : done ? 'Done! Return to Elder Maren' : `${q.title}: ${me.quest.n} of ${q.n} ${MOBS[q.mob].plural}`);
   $('#fallen').hidden = !me.dead; if (me.dead) { chase = false; walkTo = null; }
   const pts = $('[data-open=hero]'); pts.classList.toggle('ready', me.points > 0); setText(pts, me.points > 0 ? `Hero +${me.points}` : 'Hero');
   if ($('#panel').open) render();
 }
+function sideLine() { if (me.quest.on && me.quest.n < questAt(me.quest.i).n) return ''; const k = Object.keys(SIDE).find(k => sideOpen(me, k)); return k ? sideReady(me, k) ? `Done! Return to ${NPCS.find(n => n.id === SIDE[k].by).name}` : `${SIDE[k].title}: ${sideCount(me, k)} of ${SIDE[k].n}` : ''; }
 function buildActions() {
   const c = CLASSES[me.cls], act = (n, k, f) => { const b = make('button', { type: 'button' }, n, make('small', { textContent: k }), make('i')); 
     // Act on touch-down: iOS does not send clicks for a second finger while the first is steering.
@@ -389,19 +414,22 @@ function cooldowns(ms) {
   ['Space', '1', '2', `Q, ${me.pot} left`, 'Shift', lock || '3'].forEach((k, i) => setText(b[i].children[0], touch ? i === 3 ? `${me.pot} left` : i === 5 && lock || '' : k));
   setText($('#zone'), ZONES[Math.hypot(pos.x - LAIR.x, pos.y - LAIR.y) < 9 ? 'ash' : zoneAt(pos.x, pos.y)] + (solo ? '' : `, ${online} online`));
   const foe = ents.get(me.foe); $('#foe').hidden = !foe;
-  if (foe) { setText($('#foe strong'), `${MOBS[foe.kind].name}, level ${MOBS[foe.kind].lvl}`); bar('#foe', foe.hp, foe.max); }
-  const spot = spotNear(2.4), npc = !spot && (NPCS.find(n => far(n) < 2.6) || (linnHere() && far(LINN) < 2.4 && { id: 'linn' }));
-  talkTo = spot || npc || null; $('#talk').hidden = !talkTo || ($('#panel').open && !docked);
+  if (foe) { setText($('#foe strong'), `${foeName(foe)}, level ${MOBS[foe.kind].lvl}`); bar('#foe', foe.hp, foe.max); }
+  const spot = spotNear(2.4), find = !spot && nearFind(2.4); let npc = !spot && !find && (NPCS.find(n => far(n) < 2.6) || (linnHere() && far(LINN) < 2.4 && { id: 'linn' }));
+  let bell = !spot && !find && landing(2.6); if (bell && npc) { if (far(bell[1]) < far(npc.id === 'linn' ? LINN : npc)) npc = null; else bell = null; }
+  talkTo = spot || (find && { find }) || npc || (bell && { id: 'travel' }) || null; $('#talk').hidden = !talkTo || ($('#panel').open && !docked);
   if (spot) setText($('#talk'), stepOf(me.story).count ? `${spot.label} (${me.story.n} of ${stepOf(me.story).count})` : spot.label);
-  else if (npc) setText($('#talk'), { elder: 'Talk to Elder Maren', trader: 'Trade with Osk', linn: 'Talk to Linn' }[npc.id]);
+  else if (find) setText($('#talk'), SIDE[find.id].verb);
+  else if (npc) setText($('#talk'), { trader: 'Trade with Osk', linn: 'Talk to Linn' }[npc.id] || `Talk to ${npc.name}`);
+  else if (bell) setText($('#talk'), 'Use the waybell');
 }
-function talk() { if (talkTo) talkTo.at ? useSpot(talkTo) : open(talkTo.id); }
+function talk() { if (talkTo?.find) return send({ t: 'find', id: talkTo.find.id, i: talkTo.find.i }); if (talkTo) talkTo.at ? useSpot(talkTo) : open(talkTo.id); }
 function useSpot(s) {
   const st = stepOf(me.story);
-  if (st.count) return send({ t: 'story', step: st.id, spot: s.at });
+  if (st.count || st.run || st.order) return send({ t: 'story', step: st.id, spot: s.at });
   scene = { step: st, spot: s, ch: CHAPTERS[me.story.ch], heard: [], out: null }; open('scene');
 }
-$('#talk').onclick = talk;
+$('#talk').onclick = talk; $('#mapbtn').onclick = () => open('world');
 $('#track').onclick = () => { walkTo = null; if (stepOf(me.story)) return open('journal'); note(me.quest.on && me.quest.n < questAt(me.quest.i).n ? questAt(me.quest.i).text : 'Follow the yellow dot on your map.'); };
 function toggleChat() { const f = $('#say'); f.classList.toggle('on'); if (f.classList.contains('on')) $('#saybox').focus(); }
 $('#chatbtn').onclick = toggleChat;
@@ -427,10 +455,13 @@ function teeth(pattern, col, bg) {
   const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', d); p.setAttribute('fill', col); s.append(p); return s;
 }
 let scene = null;
+// What you see when a step ends out in the world instead of in a conversation.
+const AFTER = { lower: 'Thirteen. Then the water moves.', slime: { jar: 'A sample jar rolls out. There is a pipe number on it.', trail: 'It panics on the dry chalk and bolts, leaving a wet trail.' },
+  sow: { led: 'She finds the salt. The brood piles in around her, and the dam is clear.', fought: 'She goes down hard, and the brood scatters into the trees. The dam is clear.' }, brace: 'Both braces hold. The race runs dry.', grass: 'You made it. She hasn’t seen you.',
+  climb: 'The windlass turns over, and below the road something lights up.', signal: 'Short, short, long. A hatch opens by itself.', patrol: { led: 'They fall in at their post and stand easy, for the first time in years.', fought: 'The armour falls empty. One coat hangs itself back on its hook.' }, lamps: 'The second patrol sees the lamps and marches home.', pools: 'Over all three, and still dry.' };
 function storyEvent(m) {
   if (!scene || scene.step.id !== m.step) { // finished out in the world, not in a conversation
-    if (m.step === 'lower') note('Thirteen. Then the water moves.');
-    if (m.step === 'slime') note(m.choice === 'jar' ? 'A sample jar rolls out. There is a pipe number on it.' : 'It panics on the dry chalk and bolts, leaving a wet trail.');
+    const n = AFTER[m.step]; if (n) note(typeof n === 'string' ? n : n[m.choice], 'r2');
     return;
   }
   const c = scene.spot.choices.find(c => c.id === m.choice);
@@ -443,7 +474,7 @@ function sceneBody() {
   if (ch.n === 1 && spot.at !== 'elder' && !spot.art) kids.push(picture('square', 'The market square and its steaming well'));
   kids.push(para(out?.says || textOf(spot, f), 'speech'));
   if (out) {
-    if (out.done) kids.push(make('div', { className: 'reward' }, make('b', { textContent: `Chapter ${out.done.n} complete` }), para(`${out.done.xp} XP, ${out.done.gold} gold and ${/^[AEIOU]/.test(out.done.gift) ? 'an' : 'a'} ${out.done.gift.toLowerCase()}.`),
+    if (out.done) kids.push(make('div', { className: 'reward' }, make('b', { textContent: `Chapter ${out.done.n} complete` }), para(`${out.done.xp} XP, ${out.done.gold} gold and ${/^[AEIOU]/.test(out.done.gift) ? 'an' : 'a'} ${out.done.gift.toLowerCase()}.`), ...(out.done.keep ? [para(out.done.keep, 'fine')] : []),
       ...(out.done.n === 3 ? [para(`${CLASSES[me.cls].react.name} is unlocked. Use it with ${coarse() ? 'its new button' : 'the 3 key'}.`)] : [])));
     kids.push(go('Continue', () => $('#panel').close())); return kids;
   }
@@ -458,15 +489,36 @@ function sceneBody() {
   if (spot.at === 'trader' || (spot.at === 'elder' && me.hunts)) kids.push(go(spot.at === 'trader' ? 'Trade instead' : 'Ask about hunts', () => { scene = null; open(spot.at); }, ''));
   return kids;
 }
-const LOOK = { linen: { osk: 'You gave the linen to Osk.', maren: 'You gave the linen to Maren.' }, slime: { trail: 'You led the slime over the chalk.', jar: 'You fought the slime for its sample jar.' }, pipe: { mark: 'You marked the pipe for repair.', plug: 'You took the plug to the mill.' }, rope: { linn: 'You hauled up Linn, and the seed was lost.', seed: 'You saved the seed, and Linn broke her wrist.' } };
+const LOOK = { linen: { osk: 'You gave the linen to Osk.', maren: 'You gave the linen to Maren.' }, slime: { trail: 'You led the slime over the chalk.', jar: 'You fought the slime for its sample jar.' }, pipe: { mark: 'You marked the pipe for repair.', plug: 'You took the plug to the mill.' }, rope: { linn: 'You hauled up Linn, and the seed was lost.', seed: 'You saved the seed, and Linn broke her wrist.' },
+  sow: { led: 'You drew the sow off with salt.', fought: 'You fought the sow at the dam.' }, seal: { yes: 'Proof: the mill seal, dated this autumn.', no: 'You let the old beam float away.' }, turn: { flour: 'You sent the water to the flour.', cooling: 'You sent the water to the cooling pipes.' }, whistle: { blow: 'You blew the all-clear, and a tower answered.', quiet: 'You let the pack leave quietly.' },
+  plan: { yes: 'Proof: the plan of the works.', no: 'You left the plan with Wren.' }, patrol: { led: 'You walked the patrol back to its post.', fought: 'You fought the drowned patrol.' }, salute: { word: 'You gave the watch its word: Relief.', token: 'You showed the watch token 13.' }, told: { true: 'You told Sella how long it has been.', home: 'You promised to bring Sella home.' }, roll: { yes: 'Proof: the roll, signed by Sella.', no: 'You read the last line of the ledger: Maren.' } };
+const MINE = { loaf: ['linen'], rain: ['slime', 'pipe'], rope: ['rope'], salt: ['sow', 'seal'], sack: ['turn'], wolf: ['whistle'], light: ['plan'], watch: ['patrol', 'salute'], dead: ['told', 'roll'] };
+// Work from one islander: their remark, then each job they have.
+function workPanel(id) {
+  const n = NPCS.find(n => n.id === id), jobs = Object.entries(SIDE).filter(([, q]) => q.by === id), kids = [para(REMARKS[id](me.story.flags), 'speech')];
+  for (const [k, q] of jobs) { const s = me.side[k], ready = sideReady(me, k), pay = `${q.xp} XP and ${q.gold} gold${q.cloak ? `, and the ${COSMETICS[q.cloak].name.toLowerCase()}` : ''}`;
+    kids.push(make('section', { className: 'job' }, make('b', { textContent: q.title }), para(s?.done || ready ? q.done : q.text), ...(s?.done ? [para('Finished.', 'fine')] : [para(s ? `${sideCount(me, k)} of ${q.n} done. Pays ${pay}.` : me.lvl < q.lvl ? `Opens at level ${q.lvl}. Pays ${pay}.` : `Pays ${pay}.`, 'fine')]), ...(s?.done || (s && !ready) || (!s && me.lvl < q.lvl) ? [] : [btn(ready ? 'Collect reward' : 'Take the job', { t: 'side', id: k }, true)]))); }
+  return [n.name, kids, true];
+}
+function chart() { // the whole map, with names
+  const c = make('canvas', { width: 736, height: 736, className: 'chart' }), q = c.getContext('2d'), z = 4; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Map of the islands');
+  q.imageSmoothingEnabled = false; q.fillStyle = '#1f7480'; q.fillRect(0, 0, 736, 736); q.drawImage(map, 0, 0, 736, 736); q.textAlign = 'center'; q.lineJoin = 'round';
+  const tag = (m, x, y, s, col) => { q.font = `800 ${s}px "Nunito Sans",sans-serif`; q.lineWidth = 6; q.strokeStyle = '#0b2528'; q.strokeText(m, x * z, y * z); q.fillStyle = col; q.fillText(m, x * z, y * z); }, dot = (o, r, col) => { q.beginPath(); q.arc(o.x * z, o.y * z, r, 0, 7); q.fillStyle = '#0b2528'; q.fill(); q.beginPath(); q.arc(o.x * z, o.y * z, r - 3, 0, 7); q.fillStyle = col; q.fill(); };
+  for (const [m, x, y] of [['Hollowmere', 60, 59], ['Tuskwood', 27, 72], ['Heather Moor', 78, 17], ['Drowned Ruins', 99, 76], ['Cinderfall', 72, 97], ['Sunken Quarter', 152, 33], ['Black Strand', 146, 114]]) tag(m, x, y, 24, '#fff4dc');
+  for (const [k, l] of Object.entries(LANDINGS)) dot(l, me.bells.includes(k) ? 9 : 6, me.bells.includes(k) ? '#e4b455' : '#7f8a86'); const t = questSpot(); dot(t, 12, '#ffe05a'); dot(pos, 11, '#fff'); return c;
+}
+
 const PANELS = {
   scene: () => [scene.spot.who, sceneBody(), true],
   linn: () => ['Linn', [para(REMARKS.linn(me.story.flags), 'speech')], true],
-  journal: () => { const s = me.story, f = s.flags, mine = { loaf: ['linen'], rain: ['slime', 'pipe'], rope: ['rope'] };
-    return ['Journal', [para('The Drowned Bell, Act I', 'act'), ...CHAPTERS.map((c, i) => { const st = i === s.ch && stepOf(s);
+  ...Object.fromEntries(['miller', 'wren', 'tobin', 'ilse', 'roe'].map(id => [id, () => workPanel(id)])),
+  world: () => ['Map', [chart(), para('White is you, bright yellow is your next goal, and gold dots are waybells you know. Ring any waybell to travel to another.', 'fine')]],
+  travel: () => ['Waybells', [para('Ring one and you are there. Walk up to a waybell once to learn it.'), ...Object.entries(LANDINGS).map(([k, l]) => { const here = far(l) < 3.5, open = me.bells.includes(k) || (l.lvl && me.lvl >= l.lvl); return make('div', { className: 'row bellrow' }, make('i', { className: open ? 'known' : '' }), make('div', {}, make('b', { textContent: open ? l.name : 'Not found yet' }), make('small', { textContent: ZONES[zoneAt(l.x, l.y)] + (!open && l.lvl ? `, or at level ${l.lvl}` : '') })), make('div', {}, here ? make('span', { className: 'fine', textContent: 'You are here' }) : (() => { const b = btn('Travel', {}, true, !open); b.onclick = () => { send({ t: 'travel', to: k }); $('#panel').close(); }; return b; })())); })]],
+  journal: () => { const s = me.story, f = s.flags, mine = MINE, work = Object.keys(SIDE).filter(k => me.side[k]);
+    return ['Journal', [...(work.length ? [para('Island work', 'act'), ...work.filter(k => !me.side[k].done).map(k => make('section', { className: 'job' }, make('b', { textContent: SIDE[k].title }), para(sideReady(me, k) ? `Done. Return to ${NPCS.find(n => n.id === SIDE[k].by).name}.` : `${sideCount(me, k)} of ${SIDE[k].n} ${SIDE[k].kill ? MOBS[SIDE[k].kill].plural : 'found'}`, 'fine'))), para(`${work.filter(k => me.side[k].done).length} of ${Object.keys(SIDE).length} jobs finished.`, 'fine')] : []), ...ACTS.flatMap(([from, to, title]) => [para(title, 'act'), ...CHAPTERS.map((c, i) => { if (c.n < from || c.n > to) return null; const st = i === s.ch && stepOf(s);
       return make('section', { className: i > s.ch ? 'chapter later' : 'chapter' }, make('i', { textContent: c.n }), make('div', {}, make('h3', { textContent: i > s.ch ? 'Not yet told' : c.title }), make('small', { textContent: `${c.place}, ${c.xp} XP${i < s.ch ? ', finished' : ''}` }),
-        ...mine[c.id].filter(k => f[k]).map(k => para(LOOK[k][f[k]])), ...(st ? [make('b', { textContent: st.goal })] : []))); }),
-      para(s.ch > 2 ? 'Chapter 4 is still being written. Maren has hunts for you in the meantime.' : 'Follow the yellow dot on the map to the next step.', 'fine')], true]; },
+        ...mine[c.id].filter(k => f[k]).map(k => para(LOOK[k][f[k]])), ...(st ? [make('b', { textContent: st.goal })] : []))); }).filter(Boolean)]),
+      para(s.ch >= CHAPTERS.length ? `You carry ${proofs(f).length} of 3 proofs. Act IV, the relief crew, is still being written. The islanders have work for you in the meantime.` : 'Follow the yellow dot on the map to the next step.', 'fine')], true]; },
   hero: () => { portrait?.set(me.cls, me.form, me.look, gearOf(me)); setTimeout(() => portrait?.start()); const pct = n => Math.round(n * 100) + '%';
     return ['Hero', [...(portrait ? [portrait.canvas] : []), para(`${me.name}, level ${me.lvl} ${CLASSES[me.cls].name.toLowerCase()}`, 'who'),
       make('dl', { className: 'stats' }, ...[['Health', me.maxhp], ['Mana', me.maxmp], ['Damage', me.dmg], ['Defence', me.def], ['Critical', pct(me.crit)], ['Skill power', pct(me.power)]].map(([k, v]) => make('div', {}, make('dt', { textContent: k }), make('dd', { textContent: v })))),
@@ -488,7 +540,7 @@ const PANELS = {
     ...(!me.quest.on ? [btn('Accept quest', { t: 'quest' }, true)] : done ? [btn('Collect reward', { t: 'quest' }, true)] : [])]]; },
   wardrobe: () => ['Wardrobe', [picture('loom', 'A heron cloak and a fox beside a loom'), para(`You have ${me.embers} embers.`), para(solo ? 'Looks only: nothing here makes you stronger. These are free test embers, and no real money is involved.' : 'Looks only: nothing here makes you stronger.', 'fine'),
     ...Object.entries(COSMETICS).map(([id, c]) => { const own = me.owned.includes(id), on = me.look[c.slot] === id; return row(icon(c.slot, c.color), c.name, '', own ? on ? 'Wearing now' : 'Owned' : c.earned || `${c.price} embers`, c.earned && !own ? make('span', { className: 'fine', textContent: 'Earn it' }) : btn(own ? on ? 'Take off' : 'Wear' : 'Get', { t: 'cosmetic', id }, !own, !own && me.embers < c.price)); })]],
-  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Monsters named in red are much stronger than you.'), para('A dotted shape on the ground means a heavy hit is coming. Step moves you out of it. At level 4 you also unlock a class reaction.'), para('Every level gives you 2 points to place in the Hero panel. Stand beside Elder Maren and open Hero to reset them for gold.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Shift sidestep, 3 class reaction, Tab next target, E talk, J journal, C hero, B bag, Enter chat.', 'fine')]],
+  help: () => ['How to play', [para('Tap or click the ground to walk, or hold to keep moving. On a tablet or unfolded phone you can also drag your left thumb to steer. On a keyboard use WASD or the arrow keys.'), para('Tap a monster, or press Attack, to walk up and fight it. Attacks repeat by themselves; skills and potions are up to you.'), para('The yellow dot on the map is your next quest. Tap the map to see all the islands, and ring a waybell to travel between them. Islanders with a blue mark have paid work. Monsters named in red are much stronger than you.'), para('A dotted shape on the ground means a heavy hit is coming. Step moves you out of it. At level 4 you also unlock a class reaction.'), para('Every level gives you 2 points to place in the Hero panel. Stand beside Elder Maren and open Hero to reset them for gold.'), para('Town is safe and heals you quickly. If you fall, you wake there and lose nothing.'), para('Keys: Space attack, 1 and 2 skills, Q potion, Shift sidestep, 3 class reaction, Tab next target, E talk, J journal, C hero, B bag, Enter chat.', 'fine')]],
 };
 const go = (l, f, cls = '') => { const b = make('button', { type: 'button', textContent: l, className: cls }); b.onclick = f; return b; };
 // ---- looks: shared by the creator and the Hero panel ----
@@ -513,7 +565,7 @@ function showPanel() { docked = !!spread; document.body.toggleAttribute('data-do
 $('#panel').addEventListener('close', () => { if ($('#panel').open) return; docked = false; document.body.removeAttribute('data-docked'); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && docked) $('#panel').close(); });
 function render() {
-  const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.chest, me.eq, me.quest, me.story, me.hunts, me.lvl, me.embers, me.owned, me.look, me.dmg, me.maxhp, me.maxmp, me.def, me.attr, me.points, me.form, me.gold, far(NPCS.find(n => n.id === 'elder')) < 3]);
+  const sig = JSON.stringify([shown, me.gold, me.pot, me.bag, me.chest, me.eq, me.quest, me.side, me.bells, landing(3.5)?.[0], me.story, me.hunts, me.lvl, me.embers, me.owned, me.look, me.dmg, me.maxhp, me.maxmp, me.def, me.attr, me.points, me.form, me.gold, far(NPCS.find(n => n.id === 'elder')) < 3]);
   if (sig === drawn) return; drawn = sig;
   if (shown === 'looks' && $('#body .look')) return; // do not disturb a look being tried on
   const y = $('#panel').scrollTop, same = $('#panel').dataset.shown === shown; $('#panel').dataset.shown = shown;

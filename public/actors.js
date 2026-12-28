@@ -1,5 +1,6 @@
 // People and creatures for the 3D view. Every body is built from joints, so it can really run, swing and fall.
 // An actor looks towards +z when its turn is 0. Heights are in tiles: a grown person is about 1.6.
+import { crab, spider, hullbreaker } from './beasts.js';
 import * as THREE from './lib/three.js';
 import { COSMETICS, FORM, cleanForm } from './shared/rules.js';
 import { part, merge } from './land.js';
@@ -14,7 +15,7 @@ const CLASS_DYE = { warrior: '#8f3a2c', ranger: '#5d7038', mage: '#33567f', elde
 const rim = { value: new THREE.Color('#ffd9a0') }, rimK = { value: .4 };
 export const RIM = { color: rim, power: rimK };
 const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78, side: THREE.DoubleSide });
-function skinMat(extra = {}) {
+export function skinMat(extra = {}) {
   const m = base.clone(); Object.assign(m, extra);
   m.onBeforeCompile = s => { s.uniforms.uRim = rim; s.uniforms.uRimK = rimK; s.fragmentShader = 'uniform vec3 uRim; uniform float uRimK;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'float rimF = pow(1. - clamp(abs(dot(normalize(vViewPosition), normal)), 0., 1.), 3.); outgoingLight += diffuseColor.rgb * uRim * rimF * uRimK * (.4 + max(0., normal.y));\n#include <opaque_fragment>'); };
   m.customProgramCacheKey = () => 'actor'; return m;
@@ -23,8 +24,8 @@ let dot; export const glowSprite = (c, s, o = .9) => { dot ||= new THREE.CanvasT
 
 export { part };
 export const ball = (r, col, o = {}) => part(new THREE.SphereGeometry(r, 14, 10), col, { low: .78, y0: (o.at?.[1] || 0) - r, y1: (o.at?.[1] || 0) + r, ...o });
-const tube = (r0, r1, len, col, o = {}) => part(new THREE.CylinderGeometry(r0, r1, len, 10).translate(0, -len / 2, 0), col, { low: .75, y0: -len, y1: 0, ...o });
-const box = (w, h, d, col, o = {}) => part(new THREE.BoxGeometry(w, h, d), col, { low: .8, y0: (o.at?.[1] || 0) - h / 2, y1: (o.at?.[1] || 0) + h / 2, ...o });
+export const tube = (r0, r1, len, col, o = {}) => part(new THREE.CylinderGeometry(r0, r1, len, 10).translate(0, -len / 2, 0), col, { low: .75, y0: -len, y1: 0, ...o });
+export const box = (w, h, d, col, o = {}) => part(new THREE.BoxGeometry(w, h, d), col, { low: .8, y0: (o.at?.[1] || 0) - h / 2, y1: (o.at?.[1] || 0) + h / 2, ...o });
 const spun = (pts, col, o = {}) => part(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 16), col, { low: .68, y0: Math.min(...pts.map(p => p[1])), y1: Math.max(...pts.map(p => p[1])), ...o });
 export const cone = (r, h, col, o = {}, n = 8) => part(new THREE.ConeGeometry(r, h, n), col, { low: 1, ...o });
 export const noUv = l => { for (const g of l) g.deleteAttribute('uv'); return merge(l); };
@@ -151,10 +152,11 @@ export function cloak(col, b) {
   } };
 }
 
-export function person(kind, { form, look = {}, armed = true, hurt = false, gear } = {}) {
+// `form` and `dye` make another islander out of the trader or Linn; `ghost` is someone from the drowned watch.
+export function person(kind, { form, look = {}, armed = true, hurt = false, gear, dye: own, ghost = false } = {}) {
   const [wt, at, ct] = ['warrior', 'ranger', 'mage'].includes(kind) ? gear || [0, 0, 0] : [2, 2, 0];
-  const f = cleanForm(form), dye = DYES[f.dye] && CLASS_DYE[kind] && ['warrior', 'ranger', 'mage'].includes(kind) ? DYES[f.dye] : CLASS_DYE[kind], cloakCol = COSMETICS[look.cloak]?.color || darker(dye, .12);
-  if (kind === 'elder') Object.assign(f, { hair: 3, tint: 7, skin: 2, beard: 0 }); if (kind === 'trader') Object.assign(f, { hair: 1, tint: 1, beard: 2, build: 2, skin: 2 }); if (kind === 'linn') Object.assign(f, { hair: 6, tint: 1, build: 0, skin: 1, beard: 0 });
+  const f = cleanForm(form), dye = own || DYES[f.dye] && CLASS_DYE[kind] && ['warrior', 'ranger', 'mage'].includes(kind) ? DYES[f.dye] : CLASS_DYE[kind], cloakCol = COSMETICS[look.cloak]?.color || darker(dye, .12);
+  if (kind === 'elder') Object.assign(f, { hair: 3, tint: 7, skin: 2, beard: 0 }); if (kind === 'trader') Object.assign(f, { hair: 1, tint: 1, beard: 2, build: 2, skin: 2 }); if (kind === 'linn') Object.assign(f, { hair: 6, tint: 1, build: 0, skin: 1, beard: 0 }); if (own) Object.assign(f, form);
   const root = new Group(), body = new Group(), mat = skinMat(), geos = [], b = [.88, 1, 1.16][f.build], J = {}, o = outfit(kind, dye, f, cloakCol, at), tint = TINT[f.tint];
   const joint = (n, parent, x, y, z, list) => { const g = J[n] = new Group(); g.position.set(x, y, z); parent.add(g); if (list?.length) { const geo = noUv(list.map(q => q.clone())), m = new Mesh(geo, mat); m.castShadow = m.receiveShadow = true; geos.push(geo); g.add(m); } return g; };
   root.add(body); const hips = joint('hips', body, 0, .74, 0, o.hips), torso = joint('torso', hips, 0, .02, 0, o.torso);
@@ -171,12 +173,13 @@ export function person(kind, { form, look = {}, armed = true, hurt = false, gear
   if (ct) { const p = new Mesh(noUv([part(new THREE.IcosahedronGeometry(.026 + ct * .004, 0), GLOW[ct], { low: 1 })]), mat), z = kind === 'warrior' && at > 1 ? .185 : .165; p.position.set(0, .4, z * b); torso.add(p); geos.push(p.geometry); if (ct > 1) { const e = glowSprite(GLOW[ct], .16 + ct * .05, .55); e.position.set(0, .4, z * b + .03); torso.add(e); } }
   if (wt > 2 && right && !w.orb) { for (let i = 0; i < 4; i++) { const e = glowSprite(GLOW[wt], .26, .22); e.position.set(0, .2 + i * .17, 0); right.add(e); } }
   const robe = kind === 'mage' || kind === 'elder';
+  if (ghost) { Object.assign(mat, { transparent: true, opacity: .62, depthWrite: true }); mat.color.set('#9fe6da'); const e = glowSprite('#7fe0d0', 2.2, .3); e.position.y = 1; root.add(e); }
   let phase = 0, run = 0, fall = 0, atk = 0, last = 0, flash = 0; const R = (j, x, y = 0, z = 0) => J[j].rotation.set(x, y, z);
   root.scale.setScalar([.98, 1, 1.03][f.build]);
   // s: { moving, swing (1 to 0 after a blow), dead, turn, fast, cast }
   const update = (t, dt, s) => {
     run += ((s.moving ? 1 : 0) - run) * Math.min(1, dt * 10); phase += dt * (s.fast ? 15 : 11.5) * (run > .05 ? 1 : 0); fall += ((s.dead ? 1 : 0) - fall) * Math.min(1, dt * 7);
-    if ((s.swing || 0) > last + .3) atk = 1; last = s.swing || 0; atk = Math.max(0, atk - dt * 2.6); flash = Math.max(0, flash - dt * 5); if (s.hit) flash = 1; mat.emissive.setRGB(flash * .11, flash * .03, flash * .03);
+    if ((s.swing || 0) > last + .3) atk = 1; last = s.swing || 0; atk = Math.max(0, atk - dt * 2.6); flash = Math.max(0, flash - dt * 5); if (s.hit) flash = 1; mat.emissive.setRGB(flash * .11 + (ghost ? .02 : 0), flash * .03 + (ghost ? .13 : 0), flash * .03 + (ghost ? .12 : 0));
     const p = sin(phase), q = cos(phase), br = sin(t * 1.9 + s.seed || 0), a = atk > 0 ? 1 - atk : 0, stride = robe ? .36 : .9; // a runs 0 to 1 through the blow
     body.position.y = abs(q) * .055 * run - fall * .42; body.rotation.set(-fall * 1.5, 0, 0); body.position.z = -fall * .3;
     R('hips', run * .1, p * .16 * run, 0); R('torso', run * .1 + br * .012, -p * .26 * run, 0); R('head', -run * .12 + br * .015 + fall * .3, p * .1 * run + (1 - run) * sin(t * .5 + (s.seed || 0)) * .22, 0);
@@ -267,6 +270,7 @@ function dragon() {
     for (const [n, k] of [['fl', 0], ['fr', Math.PI], ['bl', Math.PI], ['br', 0]]) { J[n].rotation.x = sin(ph + k) * .4 * run; J[n + '2'].rotation.x = Math.max(0, cos(ph + k)) * .5 * run; } const f = sin(t * (2 + mouth * 3)) * (.16 + mouth * .22); J.wingL.rotation.set(-.35, -.35, .15 + f); J.wingR.rotation.set(-.35, .35, -.15 - f); } };
 }
 export function creature(kind) {
+  if (kind === 'crab') return crab(); if (kind === 'spider') return spider(); if (kind === 'hull') return hullbreaker();
   if (kind === 'slime') return slime(); if (kind === 'imp') return imp(); if (kind === 'dragon') return dragon(); if (kind === 'bones') return person('bones', {});
   if (kind === 'boar') return beast({ body: '#6b4a38', belly: '#8a6650', muzzle: '#7d5946', dark: '#33241d', len: .62, r: .29, leg: .3, head: .21, snout: .17, ear: .15, neck: .12, mane: 11, tusk: true, disc: .42, tail: 'thin' });
   return beast({ body: '#5f6b78', belly: '#a5acaf', muzzle: '#8b949b', dark: '#363d47', len: .78, r: .2, leg: .46, head: .155, snout: .17, ear: .16, neck: .24, ruff: '#79848f', eye: '#ffd05a', tail: 'brush' });

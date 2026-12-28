@@ -1,8 +1,9 @@
 // The authoritative simulation. Knows nothing about sockets, disks or screens:
 // clients send intentions, and every outcome is decided here.
-import { makeWorld, step, SPAWN, TOWN, LAIR, NPCS, SITES, N, zoneAt } from './world.js';
-import { CHAPTERS, stepOf, newStory } from './story.js';
-import { STEP, REACT_LEVEL, SPEED, MAX_LEVEL, BAG, POTION_PRICE, SIGHT, CLASSES, MOBS, COSMETICS, RARITY, GEAR, PREFIX, questAt, need, sellPrice, stats, ATTR, ATTR_MAX, unspent, spent, respecCost, cleanForm, gearOf } from './rules.js';
+import { makeWorld, step, blocked, SPAWN, TOWN, LAIR, WRECK, NPCS, SITES, LANDINGS, N, zoneAt } from './world.js';
+import { CHAPTERS, LEADS, stepOf, newStory } from './story.js';
+import { SIDE, sideOpen, sideReady } from './quests.js';
+import { STEP, REACT_LEVEL, SPEED, MAX_LEVEL, BAG, POTION_PRICE, SIGHT, CLASSES, MOBS, ELITE, maxHp, COSMETICS, RARITY, GEAR, PREFIX, questAt, need, sellPrice, stats, ATTR, ATTR_MAX, unspent, spent, respecCost, cleanForm, gearOf } from './rules.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const r2 = n => Math.round(n * 100) / 100;
@@ -10,13 +11,16 @@ const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 
 export function newProfile(name, cls, embers = 0, form) {
   return { name, cls, form: cleanForm(form), attr: {}, lvl: 1, xp: 0, gold: 20, pot: 3, x: SPAWN.x, y: SPAWN.y, hp: 9999, bag: [], eq: {},
-    quest: { i: 1, n: 0, on: false }, hunts: false, story: newStory(), chest: [], embers, owned: [], look: {}, nextItem: 1 };
+    quest: { i: 1, n: 0, on: false }, hunts: false, story: newStory(), chest: [], side: {}, bells: ['town'], embers, owned: [], look: {}, nextItem: 1 };
 }
 // Heroes saved before the story existed keep everything, including their hunts.
-const upgrade = p => ({ ...p, hunts: p.hunts ?? true, story: p.story ?? newStory(), chest: p.chest ?? [], attr: p.attr ?? {}, form: cleanForm(p.form) });
+const upgrade = p => ({ ...p, hunts: p.hunts ?? true, story: p.story ?? newStory(), chest: p.chest ?? [], side: p.side ?? {}, bells: p.bells ?? ['town'], attr: p.attr ?? {}, form: cleanForm(p.form) });
 
 // Distance from town where a monster may live. The gap keeps strong ones off new players in the meadow.
-const inBand = (m, d) => m.zone === 'meadow' ? d > TOWN.r + 3 && d < 23 : d > (m.lvl > 6 ? 35 : 31);
+const BOSS_AT = { dragon: LAIR, hull: WRECK }, FAR = 118; // everything east of FAR is another island
+const QUIET = [...Object.values(SITES), ...Object.values(LANDINGS)].filter(o => o.x > FAR || o.y < 36);
+const inBand = (m, d) => m.zone === 'quarter' || m.zone === 'strand' || (m.zone === 'meadow' ? d > TOWN.r + 3 && d < 23 : d > (m.lvl > 6 ? 35 : 31));
+const away = (list, x, y, r) => list.every(o => Math.hypot(o.x - x, o.y - y) > r);
 
 // Is o inside a heavy attack aimed along angle a?
 function inShape(h, from, a, o) {
@@ -33,11 +37,12 @@ export class Game {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++)
       if (this.world.reach[y * N + x]) (spots[zoneAt(x, y)] ||= []).push([x + .5, y + .5]);
     for (const [kind, m] of Object.entries(MOBS)) for (let i = 0; i < m.count; i++) {
-      let s = [LAIR.x, LAIR.y];
+      const elite = i === 0 && kind in ELITE.name;
+      let s = m.boss && [BOSS_AT[kind].x, BOSS_AT[kind].y];
       if (!m.boss) do s = spots[m.zone][Math.floor(this.rnd() * spots[m.zone].length)];
-      while (Math.hypot(s[0] - LAIR.x, s[1] - LAIR.y) < 9 || Math.hypot(s[0] - SITES.race.x, s[1] - SITES.race.y) < 9 || !inBand(m, Math.hypot(s[0] - 60, s[1] - 60)));
+      while (!away([WRECK], ...s, 11) || !away(QUIET, ...s, elite ? 9 : 4.5) || Math.hypot(s[0] - LAIR.x, s[1] - LAIR.y) < 9 || Math.hypot(s[0] - SITES.race.x, s[1] - SITES.race.y) < 9 || !inBand(m, Math.hypot(s[0] - 60, s[1] - 60)));
       const id = 'm' + this.nextId++;
-      this.mobs.set(id, { id, kind, home: { x: s[0], y: s[1] }, x: s[0], y: s[1], hp: m.hp, dead: 0, cd: 0, slow: 0, hits: new Map(), foe: null, wander: null, face: 1 });
+      this.mobs.set(id, { id, kind, elite, home: { x: s[0], y: s[1] }, x: s[0], y: s[1], hp: maxHp(kind, elite), dead: 0, cd: 0, slow: 0, hits: new Map(), foe: null, wander: null, face: 1 });
     }
   }
 
@@ -46,6 +51,7 @@ export class Game {
     const id = 'p' + this.nextId++;
     const p = { ...upgrade(prof), id, prof, send, dx: 0, dy: 0, foe: null, cd: 0, skill: [0, 0], potCd: 0, stepCd: 0, reactCd: 0, brace: null, shield: 0, shieldEnd: 0, swift: 0, dead: 0, face: 1, sayAt: 0, dirty: true };
     p.hp = Math.max(1, Math.min(p.hp, stats(p).maxhp)); p.mp = stats(p).maxmp;
+    if (blocked(this.world, p.x, p.y)) Object.assign(p, SPAWN); // the map has changed since they last played
     this.players.set(id, p);
     this.sayAll({ e: 'sys', m: `${p.name} has entered Hollowmere.` });
     return p;
@@ -58,7 +64,7 @@ export class Game {
     this.sayAll({ e: 'sys', m: `${p.name} has left.` });
   }
   persist(p) {
-    for (const k of ['lvl', 'xp', 'gold', 'pot', 'x', 'y', 'hp', 'bag', 'eq', 'quest', 'hunts', 'story', 'chest', 'embers', 'owned', 'look', 'nextItem', 'attr', 'form']) p.prof[k] = p[k];
+    for (const k of ['lvl', 'xp', 'gold', 'pot', 'x', 'y', 'hp', 'bag', 'eq', 'quest', 'hunts', 'story', 'chest', 'side', 'bells', 'embers', 'owned', 'look', 'nextItem', 'attr', 'form']) p.prof[k] = p[k];
     this.save(p.prof);
   }
   sayAll(ev) { for (const p of this.players.values()) p.send({ t: 'ev', ...ev }); }
@@ -66,7 +72,7 @@ export class Game {
   note(p, m, k) { p.send({ t: 'ev', e: 'note', m, k }); }
   atNpc(p, id) {
     if (dist(p, NPCS.find(n => n.id === id)) < 3.5) return true;
-    this.note(p, id === 'elder' ? 'Elder Maren is in the town square.' : 'Osk trades in the town square.'); return false;
+    this.note(p, id === 'elder' ? 'Elder Maren is in the town square.' : id === 'trader' ? 'Osk trades in the town square.' : `Find ${NPCS.find(n => n.id === id).name} first.`); return false;
   }
 
   handle(id, msg) {
@@ -92,22 +98,26 @@ export class Game {
     if (m.owner) { // part of someone's story, not of the shared island
       const p = this.players.get(m.owner);
       this.mobs.delete(m.id); this.near(m, { e: 'die', x: r2(m.x), y: r2(m.y), kind: m.kind });
-      if (p) { this.giveXp(p, d.xp); this.advance(p, { id: 'jar', set: { slime: 'jar' } }); }
+      if (p) { this.giveXp(p, d.xp); this.advance(p, LEADS[m.lead].fought); }
       return;
     }
-    m.wind = null; m.dead = this.time + (d.boss ? 120 : 14 + this.rnd() * 10); m.hp = 0; m.foe = null;
+    m.wind = null; m.dead = this.time + (d.boss ? 120 : m.elite ? 90 : 14 + this.rnd() * 10); m.hp = 0; m.foe = null;
     this.near(m, { e: 'die', x: r2(m.x), y: r2(m.y), kind: m.kind });
     if (d.boss) this.sayAll({ e: 'sys', m: `${d.name} has fallen to ${[...m.hits.keys()].map(i => this.players.get(i)?.name).filter(Boolean).join(', ')}!` });
     // Everyone who helped gets full credit, so grouping up never costs anything.
     for (const id of m.hits.keys()) {
       const p = this.players.get(id);
       if (!p || dist(p, m) > SIGHT * 1.5) continue;
-      const g = Math.round(d.gold * (.7 + this.rnd() * .6));
+      const g = Math.round(d.gold * (m.elite ? ELITE.gold : 1) * (.7 + this.rnd() * .6));
       p.gold += g; p.dirty = true;
       const fade = Math.max(.15, 1 - Math.max(0, p.lvl - d.lvl - 3) * .15);
-      this.giveXp(p, Math.round(d.xp * fade));
+      this.giveXp(p, Math.round(d.xp * fade * (m.elite ? ELITE.xp : 1)));
       if (p.quest.on && questAt(p.quest.i).mob === m.kind) p.quest.n = Math.min(questAt(p.quest.i).n, p.quest.n + 1);
-      if (this.rnd() < (d.boss ? 1 : .22)) this.loot(p, m.kind);
+      for (const [k, q] of Object.entries(SIDE)) if (q.kill === m.kind && sideOpen(p, k) && p.side[k].n < q.n) {
+        p.side = { ...p.side, [k]: { ...p.side[k], n: p.side[k].n + 1 } };
+        if (sideReady(p, k)) this.note(p, `${q.title}: done. Return to ${NPCS.find(n => n.id === q.by).name}.`, 'r2');
+      }
+      if (this.rnd() < (d.boss || m.elite ? 1 : .22)) this.loot(p, m.kind, m.elite);
     }
     m.hits.clear();
   }
@@ -121,11 +131,11 @@ export class Game {
     }
     if (p.lvl >= MAX_LEVEL) p.xp = 0;
   }
-  loot(p, kind) {
+  loot(p, kind, elite) {
     const d = MOBS[kind];
     let roll = this.rnd() * 100, rar = 0;
     while (rar < 3 && roll >= RARITY[rar].w) roll -= RARITY[rar++].w;
-    if (d.boss) rar = 2;
+    if (d.boss) rar = 2; else if (elite) rar = Math.max(1, rar);
     const slot = ['weapon', 'armor', 'charm'][Math.floor(this.rnd() * 3)];
     const base = slot === 'weapon' ? GEAR.weapon[p.cls] : GEAR[slot];
     const it = { id: p.nextItem++, slot, rar, lvl: d.lvl, name: `${PREFIX[kind]} ${base}`,
@@ -141,6 +151,9 @@ export class Game {
     s.flags = { ...s.flags, ...choice.set }; s.n = 0; s.seen = []; s.step++;
     const done = s.step >= ch.steps.length;
     if (done) { s.ch++; s.step = 0; this.reward(p, ch); }
+    const hurt = typeof choice.hurt === 'function' ? choice.hurt(s.flags) : choice.hurt;
+    if (hurt) p.hp = Math.max(1, p.hp - stats(p).maxhp * hurt);
+    if (choice.to) { Object.assign(p, { x: SITES[choice.to].x, y: SITES[choice.to].y + .6, foe: null }); }
     p.dirty = true; this.persist(p);
     this.log(p.prof, `${ch.id}.${from}`, choice.id);
     p.send({ t: 'ev', e: 'story', step: from, choice: choice.id, done: done ? ch.id : null });
@@ -149,19 +162,27 @@ export class Game {
     p.gold += ch.gold;
     if (ch.cloak && !p.owned.includes(ch.cloak)) { p.owned = [...p.owned, ch.cloak]; if (!p.look.cloak) p.look = { ...p.look, cloak: ch.cloak }; }
     if (ch.weapon) this.give(p, { id: p.nextItem++, slot: 'weapon', rar: 1, lvl: 4, name: `Millwright's ${GEAR.weapon[p.cls]}`, pow: ch.weapon });
-    if (p.story.ch >= CHAPTERS.length) p.hunts = true;
+    if (ch.item) { const i = ch.item; this.give(p, { id: p.nextItem++, slot: i.slot, rar: i.rar, lvl: i.lvl, pow: i.pow, name: i.slot === 'weapon' ? `${i.name} ${GEAR.weapon[p.cls]}` : i.name }); }
+    if (ch.hunts) p.hunts = true;
     this.giveXp(p, ch.xp);
   }
-  // The ditch slime belongs to one player. It appears when their story needs it and only they can see it.
+  // Some creatures belong to one player. They appear when their story needs them, and only they can see them.
   storyMob(p) {
-    if (stepOf(p.story)?.mob !== 'ditch' || p.dead) return;
+    const k = stepOf(p.story)?.mob, L = LEADS[k];
+    if (!L || p.dead) return;
     let m = this.mobs.get('s' + p.id);
     if (!m) {
-      const { x, y } = SITES.ditch;
-      m = { id: 's' + p.id, owner: p.id, kind: 'slime', home: { x, y }, x, y, hp: MOBS.slime.hp, dead: 0, cd: 0, slow: 0, hits: new Map(), foe: null, wander: null, face: 1 };
+      const { x, y } = SITES[L.from];
+      m = { id: 's' + p.id, owner: p.id, lead: k, kind: L.kind, home: { x, y }, x, y, hp: MOBS[L.kind].hp, dead: 0, cd: 0, slow: 0, hits: new Map(), foe: null, wander: null, face: 1 };
       this.mobs.set(m.id, m);
     }
-    if (dist(m, SITES.chalk) < 1.1) { this.mobs.delete(m.id); this.near(m, { e: 'fx', k: 'splash', x: r2(m.x), y: r2(m.y) }); this.advance(p, { id: 'trail', set: { slime: 'trail' } }); }
+    if (dist(m, SITES[L.to]) < 1.5) { this.mobs.delete(m.id); this.near(m, { e: 'fx', k: k === 'ditch' ? 'splash' : 'step', x: r2(m.x), y: r2(m.y) }); this.advance(p, L.led); }
+  }
+  // Timed steps slip back to the start when the next spot isn't reached in time.
+  storyClock(p) {
+    const st = stepOf(p.story);
+    if (!st?.run || !p.story.n || this.time < (p.runEnd ?? 0)) return;
+    p.story.n = 0; p.dirty = true; this.note(p, st.lost);
   }
   hurtPlayer(p, m, n) {
     const def = stats(p).def;
@@ -188,16 +209,22 @@ export class Game {
   // ---- the loop ----
   tick(dt) {
     this.time += dt;
-    for (const p of this.players.values()) { this.tickPlayer(p, dt); this.storyMob(p); }
+    for (const p of this.players.values()) { this.tickPlayer(p, dt); this.storyMob(p); this.storyClock(p); this.hearBells(p); }
     for (const m of this.mobs.values()) this.tickMob(m, dt);
     for (const p of this.players.values()) this.snapshot(p);
     if (this.time > this.saveAt) { this.saveAt = this.time + 20; for (const p of this.players.values()) this.persist(p); }
+  }
+  hearBells(p) {
+    for (const [k, l] of Object.entries(LANDINGS)) if (!p.bells.includes(k) && dist(p, l) < 4) {
+      p.bells = [...p.bells, k]; p.dirty = true; this.note(p, `Waybell found: ${l.name}`, 'r2');
+    }
   }
   tickPlayer(p, dt) {
     const s = stats(p), c = CLASSES[p.cls];
     if (p.dead) {
       if (this.time < p.dead) return;
-      Object.assign(p, { dead: 0, x: SPAWN.x, y: SPAWN.y, hp: s.maxhp, mp: s.maxmp, dirty: true });
+      const l = p.x > FAR && LANDINGS[p.y > 100 ? 'strand' : 'quarter'], at = l ? { x: l.x, y: l.y + .8 } : SPAWN; // you wake where you landed
+      Object.assign(p, { dead: 0, x: at.x, y: at.y, hp: s.maxhp, mp: s.maxmp, dirty: true });
       return;
     }
     if (p.dx || p.dy) {
@@ -213,7 +240,7 @@ export class Game {
     p.cd -= dt;
     const m = this.mobs.get(p.foe);
     if (!m || m.dead || dist(p, m) > SIGHT) { if (p.foe) { p.foe = null; p.dirty = true; } return; }
-    if (p.cd <= 0 && dist(p, m) <= c.range + (m.kind === 'dragon' ? 1.2 : 0)) {
+    if (p.cd <= 0 && dist(p, m) <= c.range + (MOBS[m.kind].boss ? 1.2 : 0)) {
       p.cd = c.rate; p.face = Math.sign(m.x - p.x) || 1;
       this.hurtMob(p, m, s.dmg, p.cls);
     }
@@ -221,7 +248,7 @@ export class Game {
   tickMob(m, dt) {
     const d = MOBS[m.kind];
     if (m.dead) {
-      if (this.time > m.dead) { Object.assign(m, { dead: 0, hp: d.hp, x: m.home.x, y: m.home.y, foe: null }); m.hits.clear(); }
+      if (this.time > m.dead) { Object.assign(m, { dead: 0, hp: maxHp(m.kind, m.elite), x: m.home.x, y: m.home.y, foe: null }); m.hits.clear(); }
       return;
     }
     m.cd -= dt;
@@ -256,10 +283,10 @@ export class Game {
         if (d.heavy && m.blows % 3 === 0) { // a big hit is always announced, and can be stepped out of
           m.wind = { end: this.time + d.heavy.warn, a: Math.atan2(foe.y - m.y, foe.x - m.x) };
           this.near(m, { e: 'warn', id: m.id, k: d.heavy.shape, x: r2(m.x), y: r2(m.y), a: r2(m.wind.a), len: d.heavy.len, d: d.heavy.warn });
-        } else this.hurtPlayer(foe, m, d.dmg);
+        } else this.hurtPlayer(foe, m, d.dmg * (m.elite ? ELITE.dmg : 1));
       }
     } else if (m.back) {
-      m.hp = Math.min(d.hp, m.hp + d.hp * dt * .3); m.hits.clear();
+      m.hp = Math.min(maxHp(m.kind, m.elite), m.hp + maxHp(m.kind, m.elite) * dt * .3); m.hits.clear();
       if (!go(m.home, d.speed * 1.5 * dt)) { if (dist(m, m.home) > .5) { m.x = m.home.x; m.y = m.home.y; } m.back = false; }
     } else {
       if (!m.wander || this.rnd() < dt * .25) m.wander = { x: m.home.x + (this.rnd() - .5) * 5, y: m.home.y + (this.rnd() - .5) * 5 };
@@ -269,23 +296,23 @@ export class Game {
   strike(m, d) {
     const h = d.heavy, a = m.wind.a, from = { x: m.x, y: m.y };
     m.wind = null; m.cd = 1.4;
-    for (const p of this.players.values()) if (!p.dead && inShape(h, from, a, p)) this.hurtPlayer(p, m, d.dmg * h.mult);
+    for (const p of this.players.values()) if (!p.dead && inShape(h, from, a, p)) this.hurtPlayer(p, m, d.dmg * h.mult * (m.elite ? ELITE.dmg : 1));
     if (h.shape === 'lane') for (let i = 0; i < h.len * 4; i++) step(this.world, m, Math.cos(a) / 4, Math.sin(a) / 4);
-    else this.near(m, { e: 'fx', k: 'breath', x: r2(m.x), y: r2(m.y), a: r2(a), len: h.len });
+    else this.near(m, { e: 'fx', k: m.kind === 'hull' ? 'slam' : 'breath', x: r2(m.x), y: r2(m.y), a: r2(a), len: h.len });
   }
   snapshot(p) {
     const players = [], mobs = [];
     for (const o of this.players.values()) if (o === p || dist(o, p) < SIGHT)
       players.push([o.id, r2(o.x), r2(o.y), Math.ceil(o.hp), stats(o).maxhp, o.lvl, o.name, o.cls, o.look, o.face, o.dx || o.dy ? 1 : 0, o.dead ? 1 : 0, Object.values(o.form).join(''), gearOf(o).join('')]);
     for (const m of this.mobs.values()) if (!m.dead && dist(m, p) < SIGHT && (!m.owner || m.owner === p.id))
-      mobs.push([m.id, r2(m.x), r2(m.y), Math.ceil(m.hp), m.kind, m.face, this.time < m.slow || this.time < m.pin ? 1 : 0]);
+      mobs.push([m.id, r2(m.x), r2(m.y), Math.ceil(m.hp), m.kind, m.face, this.time < m.slow || this.time < m.pin ? 1 : 0, m.elite ? 1 : 0]);
     p.send({ t: 'snap', players, mobs, online: this.players.size });
     if (p.dirty) { p.dirty = false; p.send(this.me(p)); }
   }
   me(p) {
     const left = t => Math.max(0, r2(t - this.time));
     return { t: 'me', id: p.id, name: p.name, cls: p.cls, lvl: p.lvl, xp: p.xp, need: need(p.lvl), gold: p.gold, pot: p.pot,
-      hp: Math.ceil(p.hp), mp: Math.floor(p.mp), ...stats(p), bag: p.bag, eq: p.eq, quest: p.quest, hunts: p.hunts, story: p.story, chest: p.chest, shield: this.time < p.shieldEnd ? Math.ceil(p.shield) : 0, embers: p.embers, owned: p.owned,
+      hp: Math.ceil(p.hp), mp: Math.floor(p.mp), ...stats(p), bag: p.bag, eq: p.eq, quest: p.quest, hunts: p.hunts, story: p.story, chest: p.chest, side: p.side, bells: p.bells, shield: this.time < p.shieldEnd ? Math.ceil(p.shield) : 0, embers: p.embers, owned: p.owned,
       look: p.look, form: p.form, attr: p.attr, points: unspent(p), foe: p.foe, cds: [left(p.skill[0]), left(p.skill[1]), left(p.potCd), left(p.stepCd), left(p.reactCd)], swift: left(p.swift), dead: left(p.dead) };
   }
 }
@@ -360,8 +387,20 @@ const ACTIONS = {
     const o = st.spots.find(o => o.at === spot);
     if (!o || dist(p, SITES[o.at]) > 3.5) return;
     if (st.count) {
-      s.n++; this.near(p, { e: 'fx', k: 'splash', x: 60.5, y: 60.2 });
+      s.n++; this.near(p, spot === 'well' ? { e: 'fx', k: 'splash', x: 60.5, y: 60.2 } : { e: 'fx', k: 'gear', ...SITES[spot] });
       if (s.n >= st.count) this.advance(p, { id: 'counted' });
+      return;
+    }
+    if (st.run) {
+      if (st.spots[s.n] !== o) return;
+      s.n++; p.runEnd = this.time + st.run; this.near(p, { e: 'fx', k: 'gear', ...SITES[spot] });
+      if (s.n >= st.spots.length) this.advance(p, { id: 'made' });
+      return;
+    }
+    if (st.order) {
+      if (o.tone !== st.order[s.n] || (s.seen.at(-1) === spot)) { s.n = 0; s.seen = []; this.near(p, { e: 'fx', k: 'gust', x: r2(p.x), y: r2(p.y) }); return this.note(p, st.lost); }
+      s.n++; s.seen = [spot]; this.near(p, { e: 'fx', k: 'gear', ...SITES[spot] });
+      if (s.n >= st.order.length) this.advance(p, { id: 'answered' });
       return;
     }
     const c = o.choices.find(c => c.id === choice);
@@ -371,6 +410,34 @@ const ACTIONS = {
       if (s.seen.length < st.spots.length) return p.send({ t: 'ev', e: 'story', step: at, choice, done: null });
     }
     this.advance(p, c);
+  },
+  side(p, { id }) {
+    if (!has(SIDE, id)) return;
+    const q = SIDE[id];
+    if (!this.atNpc(p, q.by)) return;
+    if (!p.side[id]) {
+      if (p.lvl < q.lvl) return this.note(p, `Come back at level ${q.lvl}.`);
+      p.side = { ...p.side, [id]: q.kill ? { n: 0 } : { got: [] } }; this.persist(p);
+      return this.note(p, `New work: ${q.title}`);
+    }
+    if (!sideReady(p, id)) return;
+    p.side = { ...p.side, [id]: { done: 1 } }; p.gold += q.gold;
+    if (q.cloak && !p.owned.includes(q.cloak)) { p.owned = [...p.owned, q.cloak]; p.look = { ...p.look, cloak: q.cloak }; }
+    this.note(p, `${q.title}: ${q.gold} gold`, 'r2'); this.giveXp(p, q.xp); this.persist(p);
+  },
+  find(p, { id, i }) {
+    if (!has(SIDE, id) || !SIDE[id].find || !sideOpen(p, id) || sideReady(p, id)) return;
+    const q = SIDE[id], o = Number.isInteger(i) && this.world.nodes[q.find][i], s = p.side[id];
+    if (!o || s.got.includes(i) || dist(p, o) > 3) return;
+    p.side = { ...p.side, [id]: { got: [...s.got, i] } }; this.near(p, { e: 'fx', k: 'gear', ...o });
+    this.note(p, sideReady(p, id) ? `${q.title}: done. Return to ${NPCS.find(n => n.id === q.by).name}.` : `${q.title}: ${s.got.length + 1} of ${q.n}`, sideReady(p, id) ? 'r2' : '');
+  },
+  travel(p, { to }) {
+    if (!has(LANDINGS, to) || !Object.values(LANDINGS).some(l => dist(p, l) < 3.5)) return;
+    const l = LANDINGS[to];
+    if (!p.bells.includes(to) && !(l.lvl && p.lvl >= l.lvl)) return this.note(p, 'You haven’t found that waybell yet.');
+    if (this.time - (p.hurtAt ?? -99) < 5) return this.note(p, 'Not while you’re being chased.');
+    Object.assign(p, { x: l.x, y: l.y + .8, dx: 0, dy: 0, foe: null }); this.near(p, { e: 'fx', k: 'bell', x: r2(p.x), y: r2(p.y) }); this.persist(p);
   },
   raise(p, { k }) {
     if (!has(ATTR, k) || unspent(p) < 1 || (p.attr[k] || 0) >= ATTR_MAX) return;

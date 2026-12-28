@@ -12,7 +12,7 @@ export const setDark = k => { dark = k; };
 export function loadDetail() {
   return loading ||= (async () => {
     const tex = (f, srgb) => new Promise((ok, no) => new THREE.TextureLoader().load(at(f), t => { t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, no));
-    const [gltf, map, normalMap, mr, mask] = await Promise.all([new THREE.GLTFLoader().loadAsync(at('warrior.glb')), tex('color.jpg', true), tex('normal.jpg'), tex('mr.jpg'), tex('mask.jpg')]);
+    const [gltf, map, normalMap, mr, mask] = await Promise.all([import('./model/warrior.js').then(m => new THREE.GLTFLoader().parseAsync(Uint8Array.from(atob(m.default), c => c.charCodeAt(0)).buffer, '')), tex('color.jpg', true), tex('normal.jpg'), tex('mr.jpg'), tex('mask.jpg')]);
     kit = { gltf, map, normalMap, mr, mask, env: sky() }; return true;
   })().catch(e => { console.warn('The detailed warrior could not load, so the custom one is used.', e); return false; });
 }

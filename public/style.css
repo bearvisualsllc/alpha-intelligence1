@@ -159,3 +159,7 @@ body:has(#stage) #map{filter:sepia(.45) saturate(.8) brightness(.92)}
 [data-spread] #title.making #maker{margin-bottom:0}
 #panel[data-shown=looks] .portrait{position:sticky;top:58px;z-index:1;height:200px}@media(max-width:860px){#panel[data-shown=hero] .portrait{height:220px}}
 .look[hidden]{display:none}
+#mapbtn{width:100%;padding:0;border:0;background:none;border-radius:50%;min-height:0;line-height:0;box-shadow:none}
+.chart{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block}
+.job{display:grid;gap:6px;border-top:1px solid #d9cfb0;padding-top:12px}.job p{margin:0}.job button{justify-self:start}
+.bellrow>i{width:16px;height:16px;border-radius:50%;background:#4b6b6a;justify-self:center}.bellrow>i.known{background:#e4b455}

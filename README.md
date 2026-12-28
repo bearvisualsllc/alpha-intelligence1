@@ -23,6 +23,10 @@ Opening `public/` from any static host runs a solo version, with the same rules 
 | `public/shared/world.js` | The island map and collision |
 | `public/shared/game.js` | The simulation. The server decides every outcome |
 | `public/shared/story.js` | The Drowned Bell: chapters, choices and what people say |
+| `public/shared/quests.js` | Island jobs: who gives them, what to hunt or find, what they pay |
+| `public/places.js`, `public/beasts.js` | 3D buildings, props and the newer monsters |
+| `public/look.js` | Final picture: glow, colour grade and vignette (higher quality levels only) |
+| `public/model/warrior.js` | The detailed warrior, a binary glTF stored as text so any host will serve it |
 | `server.js` | Web server, WebSockets, saves, ember ledger |
 | `public/client.js` | Controls and interface |
 | `public/stage.js` | The 3D view: camera, light, weather and effects, and the hero preview |
@@ -33,13 +37,13 @@ Opening `public/` from any static host runs a solo version, with the same rules 
 
 ## Story and design book
 
-The game follows the *Hollowmere: The Drowned Bell* design book. Built so far is its Stage 01, the solo slice: chapters 1 to 3 with their choices, the earned ferry cloak, class reactions at level 4, the sidestep, announced heavy attacks, the field drop table and a chest that catches finds when the bag is full.
+The game follows the *Hollowmere: The Drowned Bell* design book. Built so far: chapters 1 to 9 with their choices, the Sunken Quarter and Black Strand islands, waybell travel, 13 island jobs, named elite monsters, the earned ferry cloak, class reactions at level 4, the sidestep, announced heavy attacks, the field drop table and a chest that catches finds when the bag is full.
 
 Choices are stored per hero, and only that player sees the results. The `journey` table records each finished step by player number, which is what the book's 20-player test needs. For example, how many heroes finished chapter 3:
 
     sqlite3 data/game.db "select count(distinct player) from journey where step = 'rope.pull'"
 
-Not built yet: chapters 4 to 12, parties and revives, dungeons, raids, arena, Black Strand, legendary claims, guilds, crafting and the exchange. Until chapter 4 exists, Maren offers the older hunts after chapter 3.
+Not built yet: chapters 10 to 12, parties and revives, dungeons, raids, arena, legendary claims, guilds, crafting and the exchange. Maren offers repeatable hunts from the end of chapter 3.
 
 ## Look, heroes and stats
 
